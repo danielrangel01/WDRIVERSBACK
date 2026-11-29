@@ -31,16 +31,18 @@ export class AddPaymentUseCase {
     const car = await this.cars.findById(carId);
     if (!car) throw new NotFoundError("El carro indicado no existe");
 
-    // Un día ya pagado por completo (no parcial) no admite otro pago: evita duplicados.
-    await this.assertDayNotFullyPaid(car, date);
-
-    // Si el pago incluye el ahorro diario del carro (check del formulario o del
-    // bot), se separa del monto: el ahorro va al ledger y el resto cubre tarifas.
-    let amountPaid = Math.round(safeNum(amount));
+    // Reparto del monto SIN efectos secundarios: el ahorro diario (si aplica) se
+    // separa antes de validar, porque solo la parte de tarifa cubre el día.
+    const rawAmount = Math.round(safeNum(amount));
     const savingsDaily = Math.round(safeNum(car.savingsDaily));
-    const wantsSavings = savings === true && !!car.savingsEnabled && savingsDaily > 0;
-    if (wantsSavings && this.savings && amountPaid > savingsDaily) {
-      amountPaid -= savingsDaily;
+    const wantsSavings = savings === true && !!car.savingsEnabled && savingsDaily > 0 && rawAmount > savingsDaily;
+    const tariffAmount = wantsSavings ? rawAmount - savingsDaily : rawAmount;
+
+    // Validaciones del día: no se paga un día no trabajado ni más de lo que se debe.
+    await this.assertDayPayable(car, date, tariffAmount);
+
+    // El ahorro va al ledger aparte; el resto cubre la tarifa del día.
+    if (wantsSavings && this.savings) {
       try {
         await this.savings.create({
           carId, date, type: "aporte", amount: savingsDaily,
@@ -51,7 +53,7 @@ export class AddPaymentUseCase {
       }
     }
 
-    const payment = new Payment({ carId, date, amount: amountPaid, note });
+    const payment = new Payment({ carId, date, amount: tariffAmount, note });
     const created = await this.payments.create(payment);
     // El push es informativo y best-effort: nunca debe romper el registro del pago.
     await this.notifyPayment(car, created);
@@ -59,29 +61,46 @@ export class AddPaymentUseCase {
   }
 
   /**
-   * Rechaza el pago cuando el día indicado ya está cubierto por completo.
-   * Usa el mismo modelo FIFO del detalle de deuda: si el día ya figura como
-   * pagado (y no parcial), no se permite registrar otro pago sobre él.
-   * Los días no cobrables (no trabajados o posteriores a hoy) no se validan.
+   * Valida el pago sobre un día usando el mismo modelo de reparto del detalle de
+   * deuda (pago al día más cercano a su fecha):
+   *   - Un día marcado como NO trabajado no admite pagos: hay que desmarcarlo primero.
+   *   - Un día ya cubierto por completo no admite otro pago (evita duplicados).
+   *   - El monto no puede superar lo que todavía se debe ese día.
+   * Los días fuera de rango (posteriores a hoy o previos al inicio) no se validan.
    */
-  async assertDayNotFullyPaid(car, date) {
+  async assertDayPayable(car, date, amount) {
     if (!this.offDays || !date) return;
     try {
       const [allPayments, allOffDays] = await Promise.all([
         this.payments.findAll(),
         this.offDays.findAll(),
       ]);
+      const carOffDays = allOffDays.filter((o) => String(o.carId) === String(car.id));
+      const offDates = new Set(carOffDays.map((o) => o.date));
+
+      // Un día marcado como no trabajado no admite pagos.
+      if (offDates.has(date)) {
+        throw new ValidationError(
+          "Ese día está marcado como no trabajado. Desmárcalo primero para poder registrar un pago."
+        );
+      }
+
       const carPayments = allPayments
         .filter((p) => String(p.carId) === String(car.id))
         .map((p) => ({ date: p.date, amount: safeNum(p.amount), createdAt: p.createdAt }))
         .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0));
-      const carOffDays = allOffDays.filter((o) => String(o.carId) === String(car.id));
-      const offDaySet = new Set(carOffDays.map((o) => o.date));
       const rate = safeNum(car.rate);
-      const billableDates = buildBillableDays(car.startDate, todayLocal(), offDaySet);
+      const billableDates = buildBillableDays(car.startDate, todayLocal(), offDates);
       const row = allocatePayments(billableDates, rate, carPayments).find((r) => r.date === date);
-      if (row && row.paid && !row.partial) {
-        throw new ValidationError("Ese día ya está pagado por completo");
+      if (!row) return; // fuera de rango: no se valida
+
+      if (row.paid) throw new ValidationError("Ese día ya está pagado por completo");
+
+      const pay = Math.round(safeNum(amount));
+      if (pay > 0 && pay > row.remaining + 0.001) {
+        throw new ValidationError(
+          `El monto supera lo que se debe ese día (${cop(row.remaining)} pendientes).`
+        );
       }
     } catch (err) {
       // Los errores de validación se propagan; los fallos de infraestructura no
