@@ -39,6 +39,9 @@ export function buildRoutes(controllers, authMiddleware) {
   api.post("/cars/:id/reactivate", controllers.reactivateCar);
   api.get("/cars/:id/debt-detail", controllers.getCarDebtDetail);
   api.get("/cars/:id/statement", controllers.getAccountStatement);
+  api.get("/cars/:id/savings", controllers.getSavings);
+  api.post("/cars/:id/savings", controllers.addSavingsMovement);
+  api.delete("/savings/:id", controllers.deleteSavingsMovement);
   api.post("/cars/:id/handover", controllers.registerHandover);
   api.get("/cars/:id/handovers", controllers.listHandovers);
 

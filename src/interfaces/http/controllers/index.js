@@ -91,6 +91,16 @@ export function buildControllers(useCases, { notify = {} } = {}) {
       });
       res.json(statement);
     }),
+    getSavings: asyncHandler(async (req, res) => {
+      res.json(await useCases.getSavings.execute({ carId: req.params.id }));
+    }),
+    addSavingsMovement: asyncHandler(async (req, res) => {
+      const r = await useCases.addSavingsMovement.execute({ carId: req.params.id, ...req.body });
+      res.status(201).json(r);
+    }),
+    deleteSavingsMovement: asyncHandler(async (req, res) => {
+      res.json(await useCases.deleteSavingsMovement.execute({ id: req.params.id }));
+    }),
 
     // ── Handovers (entregas / conductores) ────────────────────────────────
     registerHandover: asyncHandler(async (req, res) => {

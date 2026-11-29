@@ -18,8 +18,8 @@ export class AddCarUseCase {
   constructor({ carRepository }) {
     this.cars = carRepository;
   }
-  async execute({ plate, name, alias, brand, type, rate, startDate }) {
-    const car = new Car({ plate, name, alias, brand, type, rate, startDate, active: true }).validate();
+  async execute({ plate, name, alias, brand, type, rate, startDate, savingsEnabled, savingsDaily }) {
+    const car = new Car({ plate, name, alias, brand, type, rate, startDate, active: true, savingsEnabled, savingsDaily }).validate();
     const existing = await this.cars.findByPlate(car.plate);
     if (existing) {
       if (!existing.active) {
@@ -30,6 +30,8 @@ export class AddCarUseCase {
         existing.type = car.type || existing.type;
         existing.rate = car.rate;
         existing.startDate = car.startDate;
+        existing.savingsEnabled = car.savingsEnabled;
+        existing.savingsDaily = car.savingsDaily;
         existing.validate();
         return this.cars.update(existing);
       }
@@ -43,7 +45,7 @@ export class UpdateCarUseCase {
   constructor({ carRepository }) {
     this.cars = carRepository;
   }
-  async execute({ id, plate, name, alias, brand, type, rate, startDate }) {
+  async execute({ id, plate, name, alias, brand, type, rate, startDate, savingsEnabled, savingsDaily }) {
     if (!validOid(id)) throw new ValidationError("Identificador de carro inválido");
     const car = await this.cars.findById(id);
     if (!car) throw new NotFoundError("Carro no encontrado");
@@ -68,6 +70,12 @@ export class UpdateCarUseCase {
       car.rate = r;
     }
     if (startDate !== undefined) car.startDate = startDate || null;
+    if (savingsEnabled !== undefined) car.savingsEnabled = !!savingsEnabled;
+    if (savingsDaily !== undefined) {
+      const s = Number(savingsDaily);
+      if (isNaN(s)) throw new ValidationError("Ahorro diario inválido");
+      car.savingsDaily = s;
+    }
 
     car.validate();
     return this.cars.update(car);

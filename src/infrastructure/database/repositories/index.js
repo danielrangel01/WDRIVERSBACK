@@ -1,6 +1,6 @@
 import {
   IUserRepository, ICarRepository, IPaymentRepository,
-  IExpenseRepository, IDocumentRepository, IOffDayRepository, ISettingsRepository, IRefinanceRepository,
+  IExpenseRepository, IDocumentRepository, IOffDayRepository, ISettingsRepository, IRefinanceRepository, ISavingsRepository,
   IPendingPaymentRepository, IPushSubscriptionRepository, IReminderLogRepository, IHandoverRepository,
   IAgentSessionRepository, IDeviceTokenRepository,
 } from "../../../domain/repositories/index.js";
@@ -11,7 +11,7 @@ import { Handover } from "../../../domain/entities/Handover.js";
 import {
   UserModel, CarModel, PaymentModel, ExpenseModel, DocumentModel, OffDayModel, SettingsModel, RefinanceModel,
   PendingPaymentModel, PushSubscriptionModel, ReminderLogModel, HandoverModel, AgentSessionModel,
-  TelegramUpdateModel, DeviceTokenModel,
+  TelegramUpdateModel, DeviceTokenModel, SavingsMovementModel,
 } from "../models/index.js";
 
 const id = (doc) => doc._id.toString();
@@ -44,7 +44,8 @@ export class MongoUserRepository extends IUserRepository {
 function toCar(d) {
   return new Car({
     id: id(d), plate: d.plate, name: d.name, alias: d.alias, brand: d.brand, type: d.type,
-    rate: d.rate, startDate: d.startDate, active: d.active, createdAt: d.createdAt,
+    rate: d.rate, startDate: d.startDate, active: d.active,
+    savingsEnabled: d.savingsEnabled, savingsDaily: d.savingsDaily, createdAt: d.createdAt,
   });
 }
 
@@ -66,6 +67,7 @@ export class MongoCarRepository extends ICarRepository {
     const d = await CarModel.create({
       plate: car.plate, name: car.name, alias: car.alias, brand: car.brand, type: car.type,
       rate: car.rate, startDate: car.startDate, active: car.active,
+      savingsEnabled: car.savingsEnabled, savingsDaily: car.savingsDaily,
     });
     return toCar(d);
   }
@@ -75,6 +77,7 @@ export class MongoCarRepository extends ICarRepository {
       {
         plate: car.plate, name: car.name, alias: car.alias, brand: car.brand, type: car.type,
         rate: car.rate, startDate: car.startDate, active: car.active,
+        savingsEnabled: car.savingsEnabled, savingsDaily: car.savingsDaily,
       },
       { new: true }
     );
@@ -104,6 +107,42 @@ export class MongoPaymentRepository extends IPaymentRepository {
   }
   async deleteAll() {
     await PaymentModel.deleteMany({});
+  }
+}
+
+// ── Savings (movimientos del ahorro por carro) ────────────────────────────────
+const toSavings = (d) => ({
+  id: id(d),
+  carId: d.carId.toString(),
+  date: d.date,
+  type: d.type === "retiro" ? "retiro" : "aporte",
+  amount: Number(d.amount) || 0,
+  note: d.note || "",
+  createdAt: d.createdAt,
+});
+
+export class MongoSavingsRepository extends ISavingsRepository {
+  async findAll() {
+    const docs = await SavingsMovementModel.find().sort({ date: -1, createdAt: -1 });
+    return docs.map(toSavings);
+  }
+  async findByCar(carId) {
+    const docs = await SavingsMovementModel.find({ carId }).sort({ date: 1, createdAt: 1 });
+    return docs.map(toSavings);
+  }
+  async create(movement) {
+    const d = await SavingsMovementModel.create({
+      carId: movement.carId, date: movement.date,
+      type: movement.type === "retiro" ? "retiro" : "aporte",
+      amount: movement.amount, note: movement.note,
+    });
+    return toSavings(d);
+  }
+  async delete(movementId) {
+    await SavingsMovementModel.findByIdAndDelete(movementId);
+  }
+  async deleteAll() {
+    await SavingsMovementModel.deleteMany({});
   }
 }
 

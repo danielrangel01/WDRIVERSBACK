@@ -1,4 +1,5 @@
 import { NotFoundError, ValidationError } from "../../../shared/errors.js";
+import { todayLocal } from "../../../shared/dates.js";
 import { buildBillableDays, allocatePayments } from "../../../domain/services/DebtAllocation.js";
 import { groupRowsByDriver } from "../../../domain/services/DriverAttribution.js";
 
@@ -9,7 +10,7 @@ const safeNum = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 const round = (v) => Math.round(safeNum(v));
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => todayLocal();
 const cop = (n) =>
   new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(Number(n) || 0);
 const dmy = (d) => {

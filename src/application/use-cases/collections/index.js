@@ -1,8 +1,9 @@
 import { ValidationError } from "../../../shared/errors.js";
+import { todayLocal } from "../../../shared/dates.js";
 import { buildBillableDays, allocatePayments, ageBuckets, AGING_BUCKETS, dayDiff } from "../../../domain/services/DebtAllocation.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => todayLocal();
 const safeNum = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -151,7 +152,9 @@ export class GetCollectionsUseCase {
         planRemaining,
         planBehind,
         planDaily: round(planDaily),
-        dailyTotal: round(rate + planDaily),
+        savingsEnabled: !!car.savingsEnabled,
+        savingsDaily: round(car.savingsDaily),
+        dailyTotal: round(rate + planDaily + (car.savingsEnabled ? safeNum(car.savingsDaily) : 0)),
         unpaidDays: unpaid.length,
         daysBehind: unpaid.length,
         oldestUnpaidDate,

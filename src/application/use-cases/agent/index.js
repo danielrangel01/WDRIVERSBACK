@@ -89,7 +89,7 @@ const safeNum = (v) => {
  * elige con el parámetro `channel` ("whatsapp" | "telegram").
  */
 export class WhatsAppAgentUseCase {
-  constructor({ getAgenda, getSettings, addPayment, toggleOffDay, sendWhatsApp, sendTelegram, agentSessionRepository, listPendingPayments, approvePendingPayment, dismissPendingPayment, getCarDebtDetail, checkinTemplate, telegramChatId, closureLookbackDays } = {}) {
+  constructor({ getAgenda, getSettings, addPayment, toggleOffDay, sendWhatsApp, sendTelegram, agentSessionRepository, listPendingPayments, approvePendingPayment, dismissPendingPayment, getCarDebtDetail, addSavings, checkinTemplate, telegramChatId, closureLookbackDays } = {}) {
     this.getAgenda = getAgenda;
     this.getSettings = getSettings;
     this.addPayment = addPayment;
@@ -103,6 +103,8 @@ export class WhatsAppAgentUseCase {
     this.dismissPendingPayment = dismissPendingPayment;
     // Detalle de deuda del carro (para listar los días pendientes a asignar).
     this.getCarDebtDetail = getCarDebtDetail;
+    // Ahorro por conductor: permite separar el ahorro diario de un pago.
+    this.addSavings = addSavings;
     this.checkinTemplate = checkinTemplate || "wdrivers_checkin_util";
     // Respaldo del chat id del admin (si no está en Ajustes).
     this.telegramChatId = telegramChatId || "";
@@ -332,13 +334,20 @@ export class WhatsAppAgentUseCase {
   }
 
   async doPay(car, date, amount) {
+    const savingsDaily = Math.round(safeNum(car.savingsDaily));
+    const hasSavings = !!car.savingsEnabled && savingsDaily > 0;
     const value = amount || car.dailyTotal || car.rate;
+    // El valor por defecto (cuota del día) ya incluye el ahorro configurado: se
+    // separa del pago para no confundirlo con días siguientes. Si el admin indica
+    // un monto explícito, se respeta tal cual.
+    const useSavings = hasSavings && !amount;
     try {
-      await this.addPayment.execute({ carId: car.carId, date, amount: value, note: "Registrado por WhatsApp" });
+      await this.addPayment.execute({ carId: car.carId, date, amount: value, note: "Registrado por WhatsApp", savings: useSavings });
     } catch (err) {
       return `⚠️ *${car.plate}*: no pude registrar el pago (${err.message}).`;
     }
-    return `✅ *${car.plate}*: pago de *${formatCOP(value)}* registrado.`;
+    const extra = useSavings ? ` (incluye ahorro ${formatCOP(savingsDaily)})` : "";
+    return `✅ *${car.plate}*: pago de *${formatCOP(value)}* registrado${extra}.`;
   }
 
   async doOff(car, date, reason) {
@@ -684,7 +693,7 @@ export class WhatsAppAgentUseCase {
 
   /** Días pendientes (con saldo) de un carro, del más antiguo al más reciente. */
   async carPendingDays(carId) {
-    if (!this.getCarDebtDetail || !carId) return { days: [], rate: 0 };
+    if (!this.getCarDebtDetail || !carId) return { days: [], rate: 0, savingsEnabled: false, savingsDaily: 0, savingsBalance: 0 };
     try {
       const detail = await this.getCarDebtDetail.execute({ carId });
       const days = (detail.days || [])
@@ -696,9 +705,15 @@ export class WhatsAppAgentUseCase {
           partial: !!d.partial,
         }))
         .sort((a, b) => a.date.localeCompare(b.date));
-      return { days, rate: Math.round(safeNum(detail.rate)) };
+      return {
+        days,
+        rate: Math.round(safeNum(detail.rate)),
+        savingsEnabled: !!detail.savingsEnabled,
+        savingsDaily: Math.round(safeNum(detail.savingsDaily)),
+        savingsBalance: Math.round(safeNum(detail.savingsBalance)),
+      };
     } catch {
-      return { days: [], rate: 0 };
+      return { days: [], rate: 0, savingsEnabled: false, savingsDaily: 0, savingsBalance: 0 };
     }
   }
 
@@ -808,6 +823,9 @@ export class WhatsAppAgentUseCase {
     const cover = plan.count
       ? `💰 Este pago cubre ~*${plan.count}* tarifa(s) (hasta ${dmy(last.date)}${plan.partial ? ", última parcial" : ""}).`
       : "";
+    const savingsHint = (detail.savingsEnabled && Math.round(safeNum(detail.savingsDaily)) > 0)
+      ? `💡 Este carro ahorra *${formatCOP(detail.savingsDaily)}*/día (saldo: *${formatCOP(detail.savingsBalance)}*). Si el excedente del pago es el ahorro, responde *ahorro* para separarlo de la tarifa.`
+      : "";
     return {
       text: [
         `🏦 Pago Nequi de *${formatCOP(pending.amount)}* — ${payerLabel(pending)}`,
@@ -817,10 +835,72 @@ export class WhatsAppAgentUseCase {
         ...lines,
         "",
         cover,
+        savingsHint,
         "¿A qué días lo asigno? Responde con los números (ej. *1,2,3*) o *ok* para los sugeridos.",
       ].filter(Boolean).join("\n"),
       footer: "Puedes marcar varios días separados por coma.",
     };
+  }
+
+  /** Pregunta si parte del pago es el ahorro cuando el carro está al día. */
+  nequiSavingsOfferText(session, pending, detail) {
+    const savingsDaily = Math.round(safeNum(detail.savingsDaily));
+    const balance = Math.round(safeNum(detail.savingsBalance));
+    return {
+      text: [
+        `🏦 Pago Nequi de *${formatCOP(pending.amount)}* — ${payerLabel(pending)}`,
+        `Carro: *${session.plate || ""}* · ${paymentWhen(pending)}`,
+        "",
+        "_El carro está al día (sin días pendientes)._",
+        `💚 Este carro tiene un ahorro de *${formatCOP(savingsDaily)}*/día.`,
+        `Saldo del ahorro: *${formatCOP(balance)}*.`,
+        `¿Parte del pago es el ahorro? Responde *ahorro* para registrarlo y dejar el resto como pago, o *ok* para registrar todo como pago.`,
+      ].join("\n"),
+      footer: "Escribe *ahorro* o *ok*.",
+    };
+  }
+
+  /** Separa el ahorro diario del pago Nequi y asigna el resto a los días. */
+  async nequiSavingsReply(session, agenda) {
+    const pending = await this.findPending(session.pendingId);
+    if (!pending) {
+      if (this.sessions) await this.sessions.clear(session.phone);
+      return { text: "ℹ️ Ese pago ya no está pendiente de asignar." };
+    }
+    const detail = await this.carPendingDays(session.carId);
+    const days = detail.days || [];
+    const savings = Math.round(safeNum(detail.savingsDaily));
+    const amount = Math.round(safeNum(pending.amount));
+    const retry = (msg) => {
+      const out = days.length
+        ? this.nequiDaysAskText(session, pending, detail)
+        : this.nequiSavingsOfferText(session, pending, detail);
+      out.text = `${msg}\n\n${out.text}`;
+      return out;
+    };
+    if (!detail.savingsEnabled || savings <= 0) return retry("🤔 Este carro no tiene ahorro configurado.");
+    if (amount <= savings) return retry(`🤔 El pago (${formatCOP(amount)}) no supera el ahorro (${formatCOP(savings)}).`);
+    if (!this.addSavings) return retry("⚠️ No puedo registrar el ahorro ahora mismo.");
+
+    const car = this.findCar(agenda, session.carId) || { carId: session.carId, plate: session.plate || "" };
+    let balance = Math.round(safeNum(detail.savingsBalance));
+    try {
+      const res = await this.addSavings.execute({
+        carId: session.carId, date: pending.detectedDate, type: "aporte",
+        amount: savings, note: "Ahorro del pago Nequi",
+      });
+      if (res && Number.isFinite(Number(res.balance))) balance = Math.round(Number(res.balance));
+    } catch (err) {
+      return { text: `⚠️ No pude registrar el ahorro (${err.message}).` };
+    }
+
+    // El resto del pago cubre los días pendientes (los más antiguos primero).
+    const rest = amount - savings;
+    const suggested = this.planDays(days, rest).chosen.map((c) => c.date);
+    const allocations = this.buildAllocations(days, suggested, rest, agenda.date);
+    if (this.sessions) await this.sessions.clear(session.phone);
+    const line = await this.approveNequi(pending, car, allocations);
+    return { text: `${line}\n💚 Ahorro registrado: *${formatCOP(savings)}*. Saldo del ahorro: *${formatCOP(balance)}*.` };
   }
 
   /** ¿El mensaje responde a una conciliación Nequi (trae placa o número)? */
@@ -865,7 +945,15 @@ export class WhatsAppAgentUseCase {
     }
     const detail = await this.carPendingDays(car.carId);
     if (!detail.days.length) {
-      // Carro al día: sin días pendientes → se registra con la fecha detectada.
+      // Carro al día. Si tiene ahorro configurado y el pago lo incluye, se
+      // ofrece separarlo antes de registrar todo como pago.
+      const savingsDaily = Math.round(safeNum(detail.savingsDaily));
+      if (detail.savingsEnabled && savingsDaily > 0 && Math.round(safeNum(pending.amount)) > savingsDaily) {
+        const next = { ...session, phase: "days", carId: car.carId, plate: car.plate, dayDates: [] };
+        if (this.sessions) await this.sessions.save(next);
+        return this.nequiSavingsOfferText(next, pending, detail);
+      }
+      // Sin días pendientes → se registra con la fecha detectada.
       if (this.sessions) await this.sessions.clear(session.phone);
       const allocations = [{ date: pending.detectedDate, amount: Math.round(safeNum(pending.amount)) }];
       return { text: await this.approveNequi(pending, car, allocations) };
@@ -888,6 +976,10 @@ export class WhatsAppAgentUseCase {
       INTENT.CHECKIN, INTENT.CLOSURES, INTENT.CLOSE,
     ];
     const raw = String(cmd.raw || "").trim();
+    // El admin puede indicar que parte del pago es el ahorro del conductor.
+    if (/^(ahorro|ahorrar|ahorr|ahorrá|fondo)$/i.test(raw.replace(/\s+/g, " "))) {
+      return this.nequiSavingsReply(session, agenda);
+    }
     const numbers = this.parseDayIndexes(raw);
     const confirmAll = /^(ok|si|todos|todas|confirmo|confirmar|listo)$/.test(raw.replace(/\s+/g, " "));
     // Comando global u otro texto: se deja pasar al flujo general.

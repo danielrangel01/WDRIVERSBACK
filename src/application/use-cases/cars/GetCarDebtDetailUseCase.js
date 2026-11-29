@@ -1,6 +1,8 @@
 import { NotFoundError, ValidationError } from "../../../shared/errors.js";
+import { todayLocal } from "../../../shared/dates.js";
 import { buildBillableDays, allocatePayments } from "../../../domain/services/DebtAllocation.js";
 import { groupRowsByDriver } from "../../../domain/services/DriverAttribution.js";
+import { savingsBalance } from "../savings/index.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const validOid = (id) => typeof id === "string" && /^[0-9a-fA-F]{24}$/.test(id);
@@ -8,7 +10,7 @@ const safeNum = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 };
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => todayLocal();
 const round = (v) => Math.round(safeNum(v));
 
 /**
@@ -17,11 +19,12 @@ const round = (v) => Math.round(safeNum(v));
  * viven en `domain/services/DebtAllocation.js` (compartidos con el motor de cobranza).
  */
 export class GetCarDebtDetailUseCase {
-  constructor({ carRepository, paymentRepository, offDayRepository, handoverRepository }) {
+  constructor({ carRepository, paymentRepository, offDayRepository, handoverRepository, savingsRepository }) {
     this.cars = carRepository;
     this.payments = paymentRepository;
     this.offDays = offDayRepository;
     this.handovers = handoverRepository;
+    this.savings = savingsRepository;
   }
 
   async execute({ carId, today }) {
@@ -32,10 +35,11 @@ export class GetCarDebtDetailUseCase {
     const car = await this.cars.findById(carId);
     if (!car) throw new NotFoundError("El carro indicado no existe");
 
-    const [payments, offDays, handovers] = await Promise.all([
+    const [payments, offDays, handovers, savingsMovements] = await Promise.all([
       this.payments.findAll(),
       this.offDays.findAll(),
       this.handovers ? this.handovers.findByCar(carId) : Promise.resolve([]),
+      this.savings ? this.savings.findByCar(carId) : Promise.resolve([]),
     ]);
 
     const carPayments = payments
@@ -67,6 +71,9 @@ export class GetCarDebtDetailUseCase {
       name: car.name,
       rate,
       startDate: car.startDate,
+      savingsEnabled: !!car.savingsEnabled,
+      savingsDaily: safeNum(car.savingsDaily),
+      savingsBalance: savingsBalance(savingsMovements || []),
       today: t,
       billableDays: billableDates.length,
       paidDays: paidDays.length,

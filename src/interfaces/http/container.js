@@ -5,6 +5,7 @@ import {
   MongoExpenseRepository, MongoDocumentRepository, MongoOffDayRepository, MongoSettingsRepository, MongoRefinanceRepository,
   MongoPendingPaymentRepository, MongoPushSubscriptionRepository, MongoReminderLogRepository,
   MongoHandoverRepository, MongoAgentSessionRepository, MongoTelegramUpdateRepository, MongoDeviceTokenRepository,
+  MongoSavingsRepository,
 } from "../../infrastructure/database/repositories/index.js";
 
 import { BcryptHasher } from "../../infrastructure/security/BcryptHasher.js";
@@ -23,6 +24,7 @@ import {
   GetCarDebtDetailUseCase,
 } from "../../application/use-cases/cars/index.js";
 import { AddPaymentUseCase, DeletePaymentUseCase } from "../../application/use-cases/payments/index.js";
+import { GetSavingsUseCase, AddSavingsMovementUseCase, DeleteSavingsMovementUseCase } from "../../application/use-cases/savings/index.js";
 import { AddExpenseUseCase, DeleteExpenseUseCase } from "../../application/use-cases/expenses/index.js";
 import { AddDocumentUseCase, DeleteDocumentUseCase } from "../../application/use-cases/documents/index.js";
 import { ToggleOffDayUseCase, BulkOffDayUseCase, ClearOffDayUseCase } from "../../application/use-cases/offdays/index.js";
@@ -50,6 +52,7 @@ export function buildContainer() {
   const userRepository = new MongoUserRepository();
   const carRepository = new MongoCarRepository();
   const paymentRepository = new MongoPaymentRepository();
+  const savingsRepository = new MongoSavingsRepository();
   const expenseRepository = new MongoExpenseRepository();
   const documentRepository = new MongoDocumentRepository();
   const offDayRepository = new MongoOffDayRepository();
@@ -102,7 +105,7 @@ export function buildContainer() {
   });
 
   const addPayment = new AddPaymentUseCase({
-    paymentRepository, carRepository, settingsRepository, fcmNotifier, deviceTokenRepository,
+    paymentRepository, carRepository, settingsRepository, fcmNotifier, deviceTokenRepository, savingsRepository,
   });
   const toggleOffDay = new ToggleOffDayUseCase({ offDayRepository, carRepository });
   const getSettings = new GetSettingsUseCase({ settingsRepository });
@@ -129,12 +132,15 @@ export function buildContainer() {
   const listPendingPayments = new ListPendingPaymentsUseCase({ pendingPaymentRepository });
   const approvePendingPayment = new ApprovePendingPaymentUseCase({ pendingPaymentRepository, addPaymentUseCase: addPayment });
   const dismissPendingPayment = new DismissPendingPaymentUseCase({ pendingPaymentRepository });
-  const getCarDebtDetail = new GetCarDebtDetailUseCase({ carRepository, paymentRepository, offDayRepository, handoverRepository });
+  const getCarDebtDetail = new GetCarDebtDetailUseCase({ carRepository, paymentRepository, offDayRepository, handoverRepository, savingsRepository });
+
+  // Ahorro por conductor (ledger de aportes/retiros).
+  const addSavings = new AddSavingsMovementUseCase({ savingsRepository, carRepository });
 
   // Agente conversacional determinista (inbound por WhatsApp o Telegram).
   const whatsAppAgent = new WhatsAppAgentUseCase({
     getAgenda, getSettings, addPayment, toggleOffDay, sendWhatsApp, sendTelegram, agentSessionRepository,
-    listPendingPayments, approvePendingPayment, dismissPendingPayment, getCarDebtDetail,
+    listPendingPayments, approvePendingPayment, dismissPendingPayment, getCarDebtDetail, addSavings,
     checkinTemplate: config.notifications.whatsappCheckinTemplate,
     telegramChatId: config.notifications.telegramAdminChatId,
   });
@@ -151,6 +157,9 @@ export function buildContainer() {
     getCarDebtDetail,
     addPayment,
     deletePayment: new DeletePaymentUseCase({ paymentRepository }),
+    getSavings: new GetSavingsUseCase({ savingsRepository, carRepository }),
+    addSavingsMovement: new AddSavingsMovementUseCase({ savingsRepository, carRepository }),
+    deleteSavingsMovement: new DeleteSavingsMovementUseCase({ savingsRepository }),
     addExpense: new AddExpenseUseCase({ expenseRepository }),
     deleteExpense: new DeleteExpenseUseCase({ expenseRepository }),
     addDocument: new AddDocumentUseCase({ documentRepository, carRepository }),
@@ -166,9 +175,9 @@ export function buildContainer() {
     getAllData: new GetAllDataUseCase({
       carRepository, paymentRepository, expenseRepository,
       documentRepository, offDayRepository, settingsRepository, refinanceRepository,
-      pendingPaymentRepository, handoverRepository,
+      pendingPaymentRepository, handoverRepository, savingsRepository,
     }),
-    resetData: new ResetDataUseCase({ paymentRepository, expenseRepository, documentRepository, offDayRepository, refinanceRepository, pendingPaymentRepository, handoverRepository }),
+    resetData: new ResetDataUseCase({ paymentRepository, expenseRepository, documentRepository, offDayRepository, refinanceRepository, pendingPaymentRepository, handoverRepository, savingsRepository }),
     getAgenda,
     getCollections: new GetCollectionsUseCase({ carRepository, paymentRepository, offDayRepository, refinanceRepository }),
     getAccountStatement,

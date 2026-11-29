@@ -1,3 +1,5 @@
+import { todayLocal } from "../../shared/dates.js";
+
 /**
  * Servicio de dominio: cálculo de métricas y deuda de la flota.
  * Lógica de negocio PURA (sin DB, sin Express). Reutilizable y testeable.
@@ -14,7 +16,7 @@
  *   - La deuda TOTAL que el conductor debe hoy = deuda de tarifa + saldo del plan.
  */
 
-const DEFAULT_TODAY = () => new Date().toISOString().slice(0, 10);
+const DEFAULT_TODAY = () => todayLocal();
 
 const safeNum = (v) => {
   const n = Number(v);
@@ -100,7 +102,9 @@ export function computeMetrics({ cars = [], payments = [], expenses = [], offDay
       tariffDebt,
       planRemaining,
       planDaily,
-      dailyTotal: rate + planDaily,
+      savingsEnabled: !!car.savingsEnabled,
+      savingsDaily: safeNum(car.savingsDaily),
+      dailyTotal: rate + planDaily + (car.savingsEnabled ? safeNum(car.savingsDaily) : 0),
       debt,
       monthPaid: monthPaidByCar[car.id] || 0,
     };

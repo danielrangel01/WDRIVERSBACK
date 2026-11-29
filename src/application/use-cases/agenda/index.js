@@ -1,8 +1,9 @@
+import { todayLocal } from "../../../shared/dates.js";
 import { computeMetrics } from "../../../domain/services/MetricsService.js";
 import { handoverForDate } from "../../../domain/services/DriverAttribution.js";
 import { buildRevenueCurve, computeDailyForecast, localDate } from "../../../domain/services/DailyForecast.js";
 
-const DEFAULT_TODAY = () => new Date().toISOString().slice(0, 10);
+const DEFAULT_TODAY = () => todayLocal();
 const safeNum = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -96,6 +97,10 @@ export class GetAgendaUseCase {
         tariffDebt: round(m.tariffDebt),
         planRemaining: round(m.planRemaining),
         dailyTotal: round(dailyTotal),
+        // Ahorro diario del conductor: el bot lo usa para separar el ahorro del
+        // pago (un pago de la cuota del día NO debe contarse como día siguiente).
+        savingsEnabled: !!car.savingsEnabled,
+        savingsDaily: round(car.savingsDaily),
         lastPaymentDate: lastPay,
         daysSinceLastPayment: lastPay ? dayDiff(lastPay, today) : null,
         daysBehind,

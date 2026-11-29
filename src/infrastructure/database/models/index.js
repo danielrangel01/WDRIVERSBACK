@@ -20,6 +20,10 @@ const carSchema = new Schema(
     rate: { type: Number, default: 80000 },
     startDate: { type: String, default: null },
     active: { type: Boolean, default: true },
+    // Ahorro diario del conductor (además de la tarifa): cubre gastos
+    // ocasionales como daños al vehículo.
+    savingsEnabled: { type: Boolean, default: false },
+    savingsDaily: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
@@ -28,6 +32,19 @@ const paymentSchema = new Schema(
   {
     carId: { type: Schema.Types.ObjectId, ref: "Car", required: true },
     date: { type: String, required: true },
+    amount: { type: Number, required: true },
+    note: { type: String, default: "" },
+  },
+  { timestamps: true }
+);
+
+// Movimientos del ahorro por carro (ledger): aportes diarios y retiros.
+// El saldo del ahorro = suma(aportes) − suma(retiros).
+const savingsMovementSchema = new Schema(
+  {
+    carId: { type: Schema.Types.ObjectId, ref: "Car", required: true },
+    date: { type: String, required: true },
+    type: { type: String, required: true, enum: ["aporte", "retiro"], default: "aporte" },
     amount: { type: Number, required: true },
     note: { type: String, default: "" },
   },
@@ -200,6 +217,7 @@ const agentSessionSchema = new Schema(
 export const UserModel = mongoose.model("User", userSchema);
 export const CarModel = mongoose.model("Car", carSchema);
 export const PaymentModel = mongoose.model("Payment", paymentSchema);
+export const SavingsMovementModel = mongoose.model("SavingsMovement", savingsMovementSchema);
 export const ExpenseModel = mongoose.model("Expense", expenseSchema);
 export const DocumentModel = mongoose.model("Document", documentSchema);
 export const OffDayModel = mongoose.model("OffDay", offDaySchema);

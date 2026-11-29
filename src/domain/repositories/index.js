@@ -30,6 +30,15 @@ export class IPaymentRepository {
   async deleteAll() { throw new Error("No implementado"); }
 }
 
+// Movimientos del ahorro por carro (ledger de aportes y retiros).
+export class ISavingsRepository {
+  async findAll() { throw new Error("No implementado"); }
+  async findByCar(_carId) { throw new Error("No implementado"); }
+  async create(_movement) { throw new Error("No implementado"); }
+  async delete(_id) { throw new Error("No implementado"); }
+  async deleteAll() { throw new Error("No implementado"); }
+}
+
 export class IExpenseRepository {
   async findAll() { throw new Error("No implementado"); }
   async create(_expense) { throw new Error("No implementado"); }

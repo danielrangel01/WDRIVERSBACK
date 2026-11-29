@@ -2,12 +2,16 @@ import { Payment } from "../../../domain/entities/index.js";
 import { NotFoundError, ValidationError } from "../../../shared/errors.js";
 
 const validOid = (id) => typeof id === "string" && /^[0-9a-fA-F]{24}$/.test(id);
+const safeNum = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
 
 const cop = (n) =>
   new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(Number(n) || 0);
 
 export class AddPaymentUseCase {
-  constructor({ paymentRepository, carRepository, settingsRepository, fcmNotifier, deviceTokenRepository }) {
+  constructor({ paymentRepository, carRepository, settingsRepository, fcmNotifier, deviceTokenRepository, savingsRepository }) {
     this.payments = paymentRepository;
     this.cars = carRepository;
     // Opcionales: si están presentes, se envía un push informativo al registrar
@@ -15,12 +19,32 @@ export class AddPaymentUseCase {
     this.settings = settingsRepository;
     this.fcm = fcmNotifier;
     this.devices = deviceTokenRepository;
+    // Ledger del ahorro: cuando el pago incluye el ahorro diario, se separa aquí.
+    this.savings = savingsRepository;
   }
-  async execute({ carId, date, amount, note }) {
+  async execute({ carId, date, amount, note, savings }) {
     if (!validOid(carId)) throw new ValidationError("Identificador de carro inválido");
     const car = await this.cars.findById(carId);
     if (!car) throw new NotFoundError("El carro indicado no existe");
-    const payment = new Payment({ carId, date, amount, note });
+
+    // Si el pago incluye el ahorro diario del carro (check del formulario o del
+    // bot), se separa del monto: el ahorro va al ledger y el resto cubre tarifas.
+    let amountPaid = Math.round(safeNum(amount));
+    const savingsDaily = Math.round(safeNum(car.savingsDaily));
+    const wantsSavings = savings === true && !!car.savingsEnabled && savingsDaily > 0;
+    if (wantsSavings && this.savings && amountPaid > savingsDaily) {
+      amountPaid -= savingsDaily;
+      try {
+        await this.savings.create({
+          carId, date, type: "aporte", amount: savingsDaily,
+          note: `Ahorro del pago del ${date}`,
+        });
+      } catch (err) {
+        console.warn("[ahorro] no se pudo registrar:", err && err.message ? err.message : String(err));
+      }
+    }
+
+    const payment = new Payment({ carId, date, amount: amountPaid, note });
     const created = await this.payments.create(payment);
     // El push es informativo y best-effort: nunca debe romper el registro del pago.
     await this.notifyPayment(car, created);

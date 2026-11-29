@@ -1,7 +1,7 @@
 import { computeMetrics } from "../../../domain/services/MetricsService.js";
 
 export class GetAllDataUseCase {
-  constructor({ carRepository, paymentRepository, expenseRepository, documentRepository, offDayRepository, settingsRepository, refinanceRepository, pendingPaymentRepository, handoverRepository }) {
+  constructor({ carRepository, paymentRepository, expenseRepository, documentRepository, offDayRepository, settingsRepository, refinanceRepository, pendingPaymentRepository, handoverRepository, savingsRepository }) {
     this.cars = carRepository;
     this.payments = paymentRepository;
     this.expenses = expenseRepository;
@@ -11,10 +11,11 @@ export class GetAllDataUseCase {
     this.refinances = refinanceRepository;
     this.pendingPayments = pendingPaymentRepository;
     this.handovers = handoverRepository;
+    this.savings = savingsRepository;
   }
 
   async execute() {
-    const [cars, payments, expenses, documents, offDays, settings, refinances, pendingPayments, handovers] = await Promise.all([
+    const [cars, payments, expenses, documents, offDays, settings, refinances, pendingPayments, handovers, savings] = await Promise.all([
       this.cars.findAll({ includeInactive: true }),
       this.payments.findAll(),
       this.expenses.findAll(),
@@ -24,6 +25,7 @@ export class GetAllDataUseCase {
       this.refinances.findAll(),
       this.pendingPayments ? this.pendingPayments.findAll({ status: "pending" }) : Promise.resolve([]),
       this.handovers ? this.handovers.findAll() : Promise.resolve([]),
+      this.savings ? this.savings.findAll() : Promise.resolve([]),
     ]);
 
     const activeCars = cars.filter((c) => c.active);
@@ -38,6 +40,7 @@ export class GetAllDataUseCase {
       refinances: refinances.map((r) => r.toJSON()),
       pendingPayments: pendingPayments.map((p) => p.toJSON()),
       handovers: handovers.map((h) => h.toJSON()),
+      savings,
       settings: settings.toJSON(),
       metrics,
     };
@@ -45,7 +48,7 @@ export class GetAllDataUseCase {
 }
 
 export class ResetDataUseCase {
-  constructor({ paymentRepository, expenseRepository, documentRepository, offDayRepository, refinanceRepository, pendingPaymentRepository, handoverRepository }) {
+  constructor({ paymentRepository, expenseRepository, documentRepository, offDayRepository, refinanceRepository, pendingPaymentRepository, handoverRepository, savingsRepository }) {
     this.payments = paymentRepository;
     this.expenses = expenseRepository;
     this.documents = documentRepository;
@@ -53,6 +56,7 @@ export class ResetDataUseCase {
     this.refinances = refinanceRepository;
     this.pendingPayments = pendingPaymentRepository;
     this.handovers = handoverRepository;
+    this.savings = savingsRepository;
   }
   async execute() {
     const results = await Promise.allSettled([
@@ -63,6 +67,7 @@ export class ResetDataUseCase {
       typeof this.refinances?.deleteAll === "function" ? this.refinances.deleteAll() : Promise.resolve(),
       typeof this.pendingPayments?.deleteAll === "function" ? this.pendingPayments.deleteAll() : Promise.resolve(),
       typeof this.handovers?.deleteAll === "function" ? this.handovers.deleteAll() : Promise.resolve(),
+      typeof this.savings?.deleteAll === "function" ? this.savings.deleteAll() : Promise.resolve(),
     ]);
     const failed = results.filter((r) => r.status === "rejected").length;
     return { ok: failed === 0, skippedOrFailed: failed };

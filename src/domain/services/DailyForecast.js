@@ -1,3 +1,5 @@
+import { localDate } from "../../shared/dates.js";
+
 /**
  * Servicio de dominio: predicción de recaudo del día (inteligencia operativa).
  * Lógica PURA (sin DB). Estima si el día va en camino a cerrar la meta de
@@ -45,18 +47,9 @@ export function hourFraction(date, timeZone = "America/Bogota") {
   }
 }
 
-/** Fecha local YYYY-MM-DD en la zona horaria dada. */
-export function localDate(date, timeZone = "America/Bogota") {
-  const d = date instanceof Date ? date : new Date(date);
-  if (isNaN(d.getTime())) return new Date().toISOString().slice(0, 10);
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone, year: "numeric", month: "2-digit", day: "2-digit",
-    }).format(d);
-  } catch (_) {
-    return d.toISOString().slice(0, 10);
-  }
-}
+// `localDate` (fecha local YYYY-MM-DD en una zona horaria) se re-exporta desde
+// shared/dates para mantener una única fuente de verdad.
+export { localDate };
 
 /** Interpola linealmente una curva [[hora, fracción], ...]. */
 function interp(points, h) {
