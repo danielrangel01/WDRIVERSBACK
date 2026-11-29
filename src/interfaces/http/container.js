@@ -198,6 +198,7 @@ export function buildContainer() {
     syncNequi: new SyncNequiUseCase({
       pendingPaymentRepository, mailReader, sendTelegram, getSettings,
       telegramChatId: config.notifications.telegramAdminChatId,
+      fcmNotifier, deviceTokenRepository,
     }),
     listPendingPayments,
     approvePendingPayment,

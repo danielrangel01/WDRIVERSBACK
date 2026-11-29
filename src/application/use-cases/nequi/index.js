@@ -16,15 +16,19 @@ const dmy = (iso) => {
 const when = (p) => `${dmy(p.detectedDate)}${p.detectedTime ? ` ${p.detectedTime}` : ""}`;
 
 // Detecta pagos recibidos (Nequi) desde el buzón y los guarda como pendientes.
-// Al detectar pagos NUEVOS envía además una notificación por Telegram al admin
-// (mismo destino que el agente: Ajustes.telegramChatId o el respaldo del entorno).
+// Al detectar pagos NUEVOS notifica al admin por Telegram y por push (FCM):
+// Telegram usa Ajustes.telegramChatId o el respaldo del entorno; el push va a
+// todos los dispositivos registrados (respeta el interruptor global y "Pagos").
 export class SyncNequiUseCase {
-  constructor({ pendingPaymentRepository, mailReader, sendTelegram, getSettings, telegramChatId, log = console } = {}) {
+  constructor({ pendingPaymentRepository, mailReader, sendTelegram, getSettings, telegramChatId, fcmNotifier, deviceTokenRepository, log = console } = {}) {
     this.pending = pendingPaymentRepository;
     this.mail = mailReader;
     this.sendTelegram = sendTelegram;
     this.getSettings = getSettings;
     this.telegramChatId = telegramChatId || "";
+    // Push FCM opcional: si no está disponible, solo se notifica por Telegram.
+    this.fcm = fcmNotifier;
+    this.devices = deviceTokenRepository;
     this.log = log;
   }
 
@@ -57,7 +61,10 @@ export class SyncNequiUseCase {
     const created = inserted.length;
 
     // Solo se notifica cuando hay pagos realmente NUEVOS (no duplicados).
-    if (created > 0) await this.notifyNewPayments(inserted);
+    if (created > 0) {
+      await this.notifyNewPayments(inserted);
+      await this.notifyPush(inserted);
+    }
 
     return { ok: true, scanned: res.scanned, detected: res.candidates.length, created };
   }
@@ -116,6 +123,36 @@ export class SyncNequiUseCase {
       }
     } catch (err) {
       this.log.error("[Nequi] No se pudo notificar por Telegram:", err?.message || err);
+    }
+  }
+
+  /**
+   * Push (FCM) a todos los dispositivos registrados cuando se detecta un pago
+   * Nequi nuevo. Respeta el interruptor global y la categoría "Pagos" de Ajustes.
+   * Nunca lanza: un fallo de push no debe romper la sincronización de correos.
+   */
+  async notifyPush(items) {
+    if (!this.fcm || !this.fcm.enabled || !this.devices) return;
+    try {
+      const s = this.getSettings ? await this.getSettings.execute() : null;
+      if (s && (s.pushEnabled === false || s.pushPayments === false)) return;
+      const devices = await this.devices.findAll();
+      if (!devices.length) return;
+
+      const first = items[0];
+      const title = "💰 Pago detectado";
+      const body = items.length === 1
+        ? `${payerLabel(first)} — ${formatCOP(first.amount)}`
+        : `${items.length} pagos nuevos por asignar`;
+      const data = { type: "nequi" };
+      for (const d of devices) {
+        const r = await this.fcm.send(d.token, { title, body, data, platform: d.platform });
+        if (r && r.code === "messaging/registration-token-not-registered") {
+          await this.devices.removeByToken(d.token);
+        }
+      }
+    } catch (err) {
+      this.log.error("[Nequi] No se pudo notificar por push:", err?.message || err);
     }
   }
 }
