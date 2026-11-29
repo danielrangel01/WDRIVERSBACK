@@ -105,7 +105,7 @@ export function buildContainer() {
   });
 
   const addPayment = new AddPaymentUseCase({
-    paymentRepository, carRepository, settingsRepository, fcmNotifier, deviceTokenRepository, savingsRepository,
+    paymentRepository, carRepository, settingsRepository, fcmNotifier, deviceTokenRepository, savingsRepository, offDayRepository,
   });
   const toggleOffDay = new ToggleOffDayUseCase({ offDayRepository, carRepository });
   const getSettings = new GetSettingsUseCase({ settingsRepository });
