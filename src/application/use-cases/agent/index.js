@@ -13,7 +13,7 @@ const STATUS_LABEL = {
   unavailable: "Sin datos",
 };
 
-const OFF_REASONS = new Set(["descanso", "no_trabajo", "taller", "otro"]);
+const OFF_REASONS = new Set(["descanso", "no_trabajo", "taller", "sin_conductor", "otro"]);
 
 // Botones del check-in: verbo → etiqueta.
 const BUTTONS = [

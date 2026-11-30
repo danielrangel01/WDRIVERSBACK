@@ -120,6 +120,7 @@ const hasKey = (text, keys) => keys.some((k) => text.includes(k));
 function detectReason(text) {
   if (hasKey(text, ["taller", "mecanic", "reparac"])) return "taller";
   if (hasKey(text, ["descans", "libre"])) return "descanso";
+  if (hasKey(text, ["sin conductor", "sinconduct", "sin chofer"])) return "sin_conductor";
   if (hasKey(text, ["no trabajo", "no trabaja", "no laboro"])) return "no_trabajo";
   if (text.includes("otro")) return "otro";
   return "";
