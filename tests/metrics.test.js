@@ -13,16 +13,16 @@ describe("🧮 MetricsService: totalBillableDays", () => {
     expect(totalBillableDays(undefined, "2024-02-01")).toBe(0);
   });
 
-  it("inicio hoy → 0 días (empieza a cobrar mañana)", () => {
-    expect(totalBillableDays("2024-01-01", "2024-01-01")).toBe(0);
+  it("inicio hoy → 1 día (cobra el mismo día)", () => {
+    expect(totalBillableDays("2024-01-01", "2024-01-01")).toBe(1);
   });
 
-  it("inicio ayer, hoy → 1 día cobrable", () => {
-    expect(totalBillableDays("2024-01-01", "2024-01-02")).toBe(1);
+  it("inicio ayer, hoy → 2 días cobrables", () => {
+    expect(totalBillableDays("2024-01-01", "2024-01-02")).toBe(2);
   });
 
-  it("inicio hace 7 días, hoy → 7 días cobrables", () => {
-    expect(totalBillableDays("2024-01-01", "2024-01-08")).toBe(7);
+  it("inicio hace 7 días, hoy → 8 días cobrables", () => {
+    expect(totalBillableDays("2024-01-01", "2024-01-08")).toBe(8);
   });
 
   it("fecha de inicio en el FUTURO → 0 días", () => {
@@ -30,11 +30,11 @@ describe("🧮 MetricsService: totalBillableDays", () => {
   });
 
   it("mes de 31 días correcto (diciembre 2024)", () => {
-    expect(totalBillableDays("2024-12-01", "2025-01-01")).toBe(31);
+    expect(totalBillableDays("2024-12-01", "2025-01-01")).toBe(32);
   });
 
-  it("año bisiesto febrero 2024 → 29 días contados bien", () => {
-    expect(totalBillableDays("2024-02-01", "2024-03-01")).toBe(29);
+  it("año bisiesto febrero 2024 → 30 días contados bien", () => {
+    expect(totalBillableDays("2024-02-01", "2024-03-01")).toBe(30);
   });
 });
 
@@ -74,10 +74,10 @@ describe("🧮 MetricsService: computeMetrics — casos extremos y bugs", () => 
     const today = "2024-01-11";
     const m = computeMetrics({ cars, payments: [], expenses: [], offDays, refinances: [], today });
     const base = totalBillableDays("2024-01-01", today);
-    expect(base).toBe(10);
+    expect(base).toBe(11);
     expect(m.perCar.A.offDays).toBe(2);
-    expect(m.perCar.A.billableDays).toBe(8);
-    expect(m.perCar.A.expected).toBe(8 * 100);
+    expect(m.perCar.A.billableDays).toBe(9);
+    expect(m.perCar.A.expected).toBe(9 * 100);
   });
 
   it("pagos reducen la deuda correctamente", () => {

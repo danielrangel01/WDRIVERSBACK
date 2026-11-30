@@ -5,8 +5,8 @@ import { todayLocal } from "../../shared/dates.js";
  * Lógica de negocio PURA (sin DB, sin Express). Reutilizable y testeable.
  *
  * MODELO DE DEUDA (acumulada):
- *   - El día de inicio NO cuenta; el cobro arranca al día siguiente.
- *   - Días cobrables = (días desde inicio+1 hasta hoy) − días no trabajados
+ *   - El día de inicio SÍ cuenta; el cobro arranca el mismo día de inicio.
+ *   - Días cobrables = (días desde inicio hasta hoy) − días no trabajados
  *   - Esperado = días cobrables × tarifa
  *   - Deuda de tarifa = esperado − pagos de tarifa − deuda congelada (refinanciada)
  *
@@ -25,11 +25,10 @@ const safeNum = (v) => {
 
 export function totalBillableDays(startDate, today = DEFAULT_TODAY()) {
   if (!startDate) return 0;
-  const startNext = new Date(startDate);
-  startNext.setDate(startNext.getDate() + 1);
+  const start = new Date(startDate);
   const t = new Date(today);
-  if (startNext > t) return 0;
-  return Math.floor((t - startNext) / 86400000) + 1;
+  if (start > t) return 0;
+  return Math.floor((t - start) / 86400000) + 1;
 }
 
 export function computeMetrics({ cars = [], payments = [], expenses = [], offDays = [], refinances = [], today = DEFAULT_TODAY() }) {

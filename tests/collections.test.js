@@ -20,33 +20,33 @@ describe("📉 GetCollectionsUseCase — antigüedad (aging) y priorización de 
   });
 
   it("clasifica la deuda en tramos de antigüedad (0-7 / 8-15 / 16-30 / +30)", async () => {
-    // startDate 2024-01-01 → 45 días cobrables hasta 2024-02-15, sin pagos
+    // startDate 2024-01-01 → 46 días cobrables hasta 2024-02-15, sin pagos
     const r = await makeUc().execute({ date: "2024-02-15" });
 
-    expect(r.summary.fleetDebt).toBe(45 * 100000);
+    expect(r.summary.fleetDebt).toBe(46 * 100000);
     expect(r.summary.moraCount).toBe(1);
     expect(r.summary.criticalCount).toBe(1);
 
     const b = r.cars[0].buckets;
-    expect(b.d30plus).toEqual({ amount: 14 * 100000, days: 14 });
+    expect(b.d30plus).toEqual({ amount: 15 * 100000, days: 15 });
     expect(b.d16_30).toEqual({ amount: 15 * 100000, days: 15 });
     expect(b.d8_15).toEqual({ amount: 8 * 100000, days: 8 });
     expect(b.current).toEqual({ amount: 8 * 100000, days: 8 });
 
     expect(r.cars[0].severity).toBe("critical");
-    expect(r.cars[0].daysSinceOldest).toBe(44); // 2024-01-02 → 2024-02-15
-    expect(r.summary.overdueAmount).toBe((14 + 15 + 8) * 100000); // todo lo de +7 días
+    expect(r.cars[0].daysSinceOldest).toBe(45); // 2024-01-01 → 2024-02-15
+    expect(r.summary.overdueAmount).toBe((15 + 15 + 8) * 100000); // todo lo de +7 días
   });
 
-  it("los pagos FIFO cubren los días más antiguos primero (baja el tramo viejo)", async () => {
-    // Pago de 10 días → cubre 2024-01-02 … 2024-01-11
+  it("los pagos cubren el día de su fecha y dejan el resto impago", async () => {
+    // Pago de 10 días → cubre 2024-01-01 … 2024-01-10
     const r = await makeUc({
       payments: [{ id: "p1", carId: "a1", date: "2024-01-02", amount: 1000000, note: "", createdAt: 1 }],
     }).execute({ date: "2024-02-15" });
 
-    expect(r.cars[0].debt).toBe(35 * 100000);
-    // El día impago más antiguo pasa a 2024-01-12 (4 días aún en +30)
-    expect(r.cars[0].buckets.d30plus).toEqual({ amount: 4 * 100000, days: 4 });
+    expect(r.cars[0].debt).toBe(36 * 100000);
+    // El día impago más antiguo pasa a 2024-01-11 (5 días aún en +30)
+    expect(r.cars[0].buckets.d30plus).toEqual({ amount: 5 * 100000, days: 5 });
   });
 
   it("prioriza por severidad y luego por monto", async () => {
@@ -78,9 +78,9 @@ describe("📉 GetCollectionsUseCase — antigüedad (aging) y priorización de 
 
   it("excluye a los carros al día y los cuenta en upToDateCount", async () => {
     const r = await makeUc({
-      // startDate 2024-02-14 → 1 día cobrable (2024-02-15), pagado
+      // startDate 2024-02-14 → 2 días cobrables (2024-02-14 y 02-15), pagados
       cars: [{ id: "c1", plate: "CCC333", name: "Al día", rate: 100000, startDate: "2024-02-14", active: true }],
-      payments: [{ id: "p1", carId: "c1", date: "2024-02-15", amount: 100000, note: "", createdAt: 1 }],
+      payments: [{ id: "p1", carId: "c1", date: "2024-02-15", amount: 200000, note: "", createdAt: 1 }],
     }).execute({ date: "2024-02-15" });
 
     expect(r.cars).toHaveLength(0);

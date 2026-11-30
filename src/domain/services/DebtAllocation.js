@@ -3,7 +3,7 @@
  * Lógica PURA (sin DB). Lo comparten el detalle de deuda por carro y el motor de cobranza.
  *
  * Modelo:
- *   - El día de inicio NO cobra; los días cobrables van de (startDate + 1) a hoy,
+ *   - El día de inicio SÍ cobra; los días cobrables van de startDate a hoy,
  *     excluyendo los días no trabajados (offDays).
  *   - Cada pago se aplica al día cobrable MÁS CERCANO a la fecha del pago que aún
  *     tenga saldo pendiente (en el caso normal: su propio día). Si ese día ya está
@@ -21,12 +21,11 @@ const safeNum = (v) => {
 
 const dayDiff = (from, to) => Math.round((new Date(to) - new Date(from)) / 86400000);
 
-/** Días cobrables de un carro: startDate+1 → today, sin los días no trabajados. */
+/** Días cobrables de un carro: startDate → today, sin los días no trabajados. */
 export function buildBillableDays(startDate, today, offDaySet = new Set()) {
   if (!startDate) return [];
   const days = [];
-  const cursor = new Date(startDate);
-  cursor.setDate(cursor.getDate() + 1); // el día de inicio NO cobra
+  const cursor = new Date(startDate); // el día de inicio SÍ cobra
   const end = new Date(today);
   while (cursor <= end) {
     const ymd = cursor.toISOString().slice(0, 10);

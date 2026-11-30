@@ -99,7 +99,8 @@ describe("🔔 Motor de Recordatorios", () => {
 
   it("flota sin pendientes → marcador de gestión al día", async () => {
     const car = new Car({ id: C1, plate: "ABC123", rate: 100000, startDate: TODAY });
-    const r = await build({ cars: [car] }).execute({ date: TODAY });
+    const pay = new Payment({ id: "p1", carId: C1, date: TODAY, amount: 100000 });
+    const r = await build({ cars: [car], payments: [pay] }).execute({ date: TODAY });
 
     expect(r.counts.collect).toBe(0);
     expect(r.counts.covered).toBe(1);

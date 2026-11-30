@@ -32,16 +32,16 @@ describe("📅 Agenda (Centro de Gestión del Día)", () => {
 
     expect(r.summary.collectTodayCount).toBe(1);
     expect(r.collectToday[0].carId).toBe(C1);
-    // 06-01 inicio (no cobra) → 06-02..06-30 = 29 días × 100.000
-    expect(r.collectToday[0].debt).toBe(2900000);
-    expect(r.collectToday[0].daysBehind).toBe(29);
+    // 06-01 inicio → 06-01..06-30 = 30 días × 100.000
+    expect(r.collectToday[0].debt).toBe(3000000);
+    expect(r.collectToday[0].daysBehind).toBe(30);
     expect(r.summary.overdueCount).toBe(1);
-    expect(r.summary.overdueAmount).toBe(2900000);
+    expect(r.summary.overdueAmount).toBe(3000000);
   });
 
   it("carro que pagó completo queda 'al día' y NO aparece en por cobrar", async () => {
     const car = new Car({ id: C2, plate: "DEF456", rate: 100000, startDate: "2024-06-01" });
-    const pay = new Payment({ id: "p1", carId: C2, date: "2024-06-29", amount: 2900000 });
+    const pay = new Payment({ id: "p1", carId: C2, date: "2024-06-29", amount: 3000000 });
     const uc = build({ cars: [car], payments: [pay] });
     const r = await uc.execute({ date: TODAY });
 
@@ -53,7 +53,7 @@ describe("📅 Agenda (Centro de Gestión del Día)", () => {
   });
 
   it("pago parcial: sigue en por cobrar pero NO como atrasado grave (<2 días)", async () => {
-    const car = new Car({ id: C3, plate: "GHI789", rate: 100000, startDate: "2024-06-28" });
+    const car = new Car({ id: C3, plate: "GHI789", rate: 100000, startDate: "2024-06-29" });
     const uc = build({ cars: [car] });
     const r = await uc.execute({ date: TODAY });
 
@@ -70,7 +70,7 @@ describe("📅 Agenda (Centro de Gestión del Día)", () => {
   });
 
   it("día no trabajado descuenta el día (no cobra)", async () => {
-    const car = new Car({ id: C1, plate: "ABC123", rate: 100000, startDate: "2024-06-27" });
+    const car = new Car({ id: C1, plate: "ABC123", rate: 100000, startDate: "2024-06-28" });
     const off = new OffDay({ id: "o1", carId: C1, date: "2024-06-29", reason: "descanso" });
     const uc = build({ cars: [car], offDays: [off] });
     const r = await uc.execute({ date: TODAY });

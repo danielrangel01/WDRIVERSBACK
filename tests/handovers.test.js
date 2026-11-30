@@ -253,7 +253,7 @@ describe("🧾 Detalle de deuda y estado de cuenta con entregas", () => {
 
     expect(r.drivers).toHaveLength(2);
     expect(r.drivers[0].driverName).toBe("Ana");
-    expect(r.drivers[0].days).toBe(14); // 06-02 … 06-15 (el inicio no cobra)
+    expect(r.drivers[0].days).toBe(15); // 06-01 … 06-15 (el inicio sí cobra)
     expect(r.drivers[1].driverName).toBe("Beto");
     expect(r.drivers[1].from).toBe("2024-06-16");
     expect(r.driverDebt).toBe(r.totalDebt);

@@ -41,14 +41,14 @@ describe("📄 GetAccountStatementUseCase — estado de cuenta por conductor", (
 
     expect(r.period.from).toBe("2024-02-01");
     expect(r.period.to).toBe("2024-02-15");
-    // Enero: 2024-01-02 … 2024-01-31 = 30 días cobrables → saldo anterior
-    expect(r.openingBalance).toBe(30 * 100000);
+    // Enero: 2024-01-01 … 2024-01-31 = 31 días cobrables → saldo anterior
+    expect(r.openingBalance).toBe(31 * 100000);
     // Febrero: 2024-02-01 … 2024-02-15 = 15 días
     expect(r.chargesDays).toBe(15);
     expect(r.charges).toBe(15 * 100000);
     expect(r.payments).toBe(0);
-    expect(r.closingBalance).toBe(45 * 100000);
-    expect(r.currentDebt).toBe(45 * 100000);
+    expect(r.closingBalance).toBe(46 * 100000);
+    expect(r.currentDebt).toBe(46 * 100000);
     expect(r.unpaidDays).toBe(15);
   });
 
@@ -57,12 +57,12 @@ describe("📄 GetAccountStatementUseCase — estado de cuenta por conductor", (
       payments: [{ id: "p1", carId: CAR_ID, date: "2024-02-10", amount: 500000, note: "", createdAt: 1 }],
     }).execute({ carId: CAR_ID, today: "2024-02-15" });
 
-    expect(r.openingBalance).toBe(30 * 100000); // saldo anterior intacto
+    expect(r.openingBalance).toBe(31 * 100000); // saldo anterior intacto
     expect(r.charges).toBe(15 * 100000);
     expect(r.payments).toBe(500000);
     expect(r.paymentsCount).toBe(1);
-    expect(r.closingBalance).toBe(30 * 100000 + 15 * 100000 - 500000); // 4.000.000
-    expect(r.currentDebt).toBe(40 * 100000);
+    expect(r.closingBalance).toBe(31 * 100000 + 15 * 100000 - 500000); // 4.100.000
+    expect(r.currentDebt).toBe(41 * 100000);
   });
 
   it("un abono del período anterior se refleja en el saldo anterior", async () => {
@@ -70,20 +70,20 @@ describe("📄 GetAccountStatementUseCase — estado de cuenta por conductor", (
       payments: [{ id: "p1", carId: CAR_ID, date: "2024-01-15", amount: 1000000, note: "", createdAt: 1 }],
     }).execute({ carId: CAR_ID, today: "2024-02-15" });
 
-    // Pago de 10 días → cubre 2024-01-02 … 2024-01-11 → quedan 20 días de enero
-    expect(r.openingBalance).toBe(20 * 100000);
+    // Pago de 10 días → cubre 2024-01-06 … 2024-01-15 → quedan 21 días de enero
+    expect(r.openingBalance).toBe(21 * 100000);
     expect(r.payments).toBe(0);
-    expect(r.closingBalance).toBe(35 * 100000);
-    expect(r.currentDebt).toBe(35 * 100000);
+    expect(r.closingBalance).toBe(36 * 100000);
+    expect(r.currentDebt).toBe(36 * 100000);
   });
 
   it("acepta un rango explícito (mes de enero completo)", async () => {
     const r = await makeUc().execute({ carId: CAR_ID, from: "2024-01-01", to: "2024-01-31" });
 
-    expect(r.chargesDays).toBe(30); // 2024-01-02 … 2024-01-31
+    expect(r.chargesDays).toBe(31); // 2024-01-01 … 2024-01-31
     expect(r.openingBalance).toBe(0);
-    expect(r.charges).toBe(30 * 100000);
-    expect(r.closingBalance).toBe(30 * 100000);
+    expect(r.charges).toBe(31 * 100000);
+    expect(r.closingBalance).toBe(31 * 100000);
   });
 
   it("incluye el plan de refinanciación activo", async () => {
