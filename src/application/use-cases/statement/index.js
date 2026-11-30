@@ -1,6 +1,7 @@
 import { NotFoundError, ValidationError } from "../../../shared/errors.js";
 import { todayLocal } from "../../../shared/dates.js";
 import { buildBillableDays, allocatePayments } from "../../../domain/services/DebtAllocation.js";
+import { makeRateResolver } from "../../../domain/services/RateSchedule.js";
 import { groupRowsByDriver } from "../../../domain/services/DriverAttribution.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -67,6 +68,7 @@ export class GetAccountStatementUseCase {
     const offDayMap = new Map(carOffDays.map((o) => [o.date, o]));
 
     const rate = safeNum(car.rate);
+    const rateAt = makeRateResolver(car);
 
     const dayBefore = addDays(f, -1);
 
@@ -74,17 +76,17 @@ export class GetAccountStatementUseCase {
     // (usa solo los pagos registrados hasta esa fecha).
     const prevPayments = carPayments.filter((p) => p.date <= dayBefore);
     const prevDays = buildBillableDays(car.startDate, dayBefore, offDaySet);
-    const prevRows = allocatePayments(prevDays, rate, prevPayments, offDayMap);
+    const prevRows = allocatePayments(prevDays, rateAt, prevPayments, offDayMap);
     const openingBalance = round(prevRows.reduce((s, r) => s + safeNum(r.remaining), 0));
 
     // Movimientos del período (cargos por día cobrable + abonos recibidos).
     const payablePayments = carPayments.filter((p) => p.date <= end);
     const billableDates = buildBillableDays(car.startDate, end, offDaySet);
-    const rows = allocatePayments(billableDates, rate, payablePayments, offDayMap);
+    const rows = allocatePayments(billableDates, rateAt, payablePayments, offDayMap);
 
     const periodRows = rows.filter((r) => r.date >= f && r.date <= end);
     const chargesDays = periodRows.length;
-    const charges = round(chargesDays * rate);
+    const charges = round(periodRows.reduce((s, r) => s + safeNum(r.amount), 0));
 
     const periodPayments = carPayments.filter((p) => p.date >= f && p.date <= end);
     const paymentsTotal = round(periodPayments.reduce((s, p) => s + p.amount, 0));
@@ -94,7 +96,7 @@ export class GetAccountStatementUseCase {
 
     // Deuda total vigente (a la fecha de hoy), informativa.
     const todayPayments = carPayments.filter((p) => p.date <= t);
-    const todayRows = allocatePayments(buildBillableDays(car.startDate, t, offDaySet), rate, todayPayments, offDayMap);
+    const todayRows = allocatePayments(buildBillableDays(car.startDate, t, offDaySet), rateAt, todayPayments, offDayMap);
     const currentDebt = round(todayRows.reduce((s, r) => s + safeNum(r.remaining), 0));
 
     // Plan de refinanciación activo del carro (si existe)
@@ -136,16 +138,19 @@ export class GetAccountStatementUseCase {
       drivers,
       handovers: (allHandovers || []).map((h) => (h.toJSON ? h.toJSON() : h)),
       plan,
-      whatsappText: this.buildText({ car, period, openingBalance, charges, chargesDays, paymentsTotal, closingBalance, unpaidDays, plan, drivers }),
+      whatsappText: this.buildText({ car, period, openingBalance, charges, chargesDays, paymentsTotal, closingBalance, unpaidDays, plan, drivers, rates: periodRows.map((r) => safeNum(r.amount)) }),
     };
   }
 
-  buildText({ car, period, openingBalance, charges, chargesDays, paymentsTotal, closingBalance, unpaidDays, plan, drivers = [] }) {
+  buildText({ car, period, openingBalance, charges, chargesDays, paymentsTotal, closingBalance, unpaidDays, plan, drivers = [], rates = [] }) {
     const label = car.name ? `${car.plate} · ${car.name}` : car.plate;
     let t = `📄 *W Drivers — Estado de Cuenta*\n🚗 ${label}\n📅 Período: ${period.label}\n\n`;
     t += `Saldo anterior: ${cop(openingBalance)}\n`;
     t += `Cargos del período: ${cop(charges)}`;
-    if (chargesDays > 0) t += ` (${chargesDays} día(s) × ${cop(chargesDays > 0 ? charges / chargesDays : 0)})`;
+    if (chargesDays > 0) {
+      const uniform = rates.length > 0 && rates.every((r) => Math.abs(r - rates[0]) < 0.001);
+      t += uniform ? ` (${chargesDays} día(s) × ${cop(rates[0])})` : ` (${chargesDays} día(s))`;
+    }
     t += `\nAbonos del período: −${cop(paymentsTotal)}\n`;
     t += `*Saldo actual: ${cop(closingBalance)}*\n`;
     if (unpaidDays > 0) t += `\n⚠️ ${unpaidDays} día(s) del período sin cubrir\n`;

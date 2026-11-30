@@ -2,6 +2,7 @@ import { Payment } from "../../../domain/entities/index.js";
 import { NotFoundError, ValidationError } from "../../../shared/errors.js";
 import { todayLocal } from "../../../shared/dates.js";
 import { buildBillableDays, allocatePayments } from "../../../domain/services/DebtAllocation.js";
+import { makeRateResolver } from "../../../domain/services/RateSchedule.js";
 
 const validOid = (id) => typeof id === "string" && /^[0-9a-fA-F]{24}$/.test(id);
 const safeNum = (v) => {
@@ -89,9 +90,9 @@ export class AddPaymentUseCase {
         .filter((p) => String(p.carId) === String(car.id))
         .map((p) => ({ date: p.date, amount: safeNum(p.amount), createdAt: p.createdAt }))
         .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0));
-      const rate = safeNum(car.rate);
+      const rateAt = makeRateResolver(car);
       const billableDates = buildBillableDays(car.startDate, todayLocal(), offDates);
-      const row = allocatePayments(billableDates, rate, carPayments).find((r) => r.date === date);
+      const row = allocatePayments(billableDates, rateAt, carPayments).find((r) => r.date === date);
       if (!row) return; // fuera de rango: no se valida
 
       if (row.paid) throw new ValidationError("Ese día ya está pagado por completo");

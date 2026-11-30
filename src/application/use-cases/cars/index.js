@@ -1,8 +1,9 @@
 import { Car } from "../../../domain/entities/Car.js";
+import { setRateFrom, removeRateEntry } from "../../../domain/services/RateSchedule.js";
 import { NotFoundError, ConflictError, ValidationError } from "../../../shared/errors.js";
 import { GetCarDebtDetailUseCase } from "./GetCarDebtDetailUseCase.js";
 
-const OID_LEN = 24;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const validOid = (id) => typeof id === "string" && /^[0-9a-fA-F]{24}$/.test(id);
 
 export class ListCarsUseCase {
@@ -76,8 +77,55 @@ export class UpdateCarUseCase {
       if (isNaN(s)) throw new ValidationError("Ahorro diario inválido");
       car.savingsDaily = s;
     }
-
     car.validate();
+    return this.cars.update(car);
+  }
+}
+
+/**
+ * Programa un cambio de tarifa a partir de una fecha. Conserva la tarifa previa
+ * para los días ya transcurridos y sincroniza `car.rate` con la tarifa vigente.
+ */
+export class SetCarRateUseCase {
+  constructor({ carRepository }) {
+    this.cars = carRepository;
+  }
+  async execute({ id, desde, valor }) {
+    if (!validOid(id)) throw new ValidationError("Identificador de carro inválido");
+    if (!DATE_RE.test(desde || "")) throw new ValidationError("Fecha de vigencia inválida (YYYY-MM-DD)");
+    const v = Number(valor);
+    if (!Number.isFinite(v) || v < 0) throw new ValidationError("Tarifa inválida");
+    if (v > 1e11) throw new ValidationError("Tarifa excesiva");
+
+    const car = await this.cars.findById(id);
+    if (!car) throw new NotFoundError("Carro no encontrado");
+
+    const schedule = setRateFrom(car.tarifas, {
+      desde, valor: v, prevValue: car.rate, startDate: car.startDate,
+    });
+    car.tarifas = Car.normalizeTarifas(schedule);
+    car.rate = car.tarifas.length ? car.tarifas[car.tarifas.length - 1].valor : Math.round(v);
+    return this.cars.update(car);
+  }
+}
+
+/** Elimina una entrada del historial de tarifas y resincroniza la tarifa vigente. */
+export class DeleteCarRateUseCase {
+  constructor({ carRepository }) {
+    this.cars = carRepository;
+  }
+  async execute({ id, desde }) {
+    if (!validOid(id)) throw new ValidationError("Identificador de carro inválido");
+    if (!DATE_RE.test(desde || "")) throw new ValidationError("Fecha de vigencia inválida (YYYY-MM-DD)");
+    const car = await this.cars.findById(id);
+    if (!car) throw new NotFoundError("Carro no encontrado");
+
+    const schedule = removeRateEntry(car.tarifas, desde);
+    if (schedule.length === (car.tarifas || []).length) {
+      throw new NotFoundError("No existe una tarifa con esa fecha de vigencia");
+    }
+    car.tarifas = Car.normalizeTarifas(schedule);
+    car.rate = car.tarifas.length ? car.tarifas[car.tarifas.length - 1].valor : car.rate;
     return this.cars.update(car);
   }
 }

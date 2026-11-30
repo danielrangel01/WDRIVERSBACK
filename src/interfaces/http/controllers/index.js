@@ -75,6 +75,14 @@ export function buildControllers(useCases, { notify = {} } = {}) {
       const result = await useCases.reactivateCar.execute({ id: req.params.id });
       res.json(result);
     }),
+    setCarRate: asyncHandler(async (req, res) => {
+      const car = await useCases.setCarRate.execute({ id: req.params.id, ...req.body });
+      res.json(car.toJSON());
+    }),
+    deleteCarRate: asyncHandler(async (req, res) => {
+      const car = await useCases.deleteCarRate.execute({ id: req.params.id, desde: req.params.desde });
+      res.json(car.toJSON());
+    }),
     getCarDebtDetail: asyncHandler(async (req, res) => {
       const detail = await useCases.getCarDebtDetail.execute({
         carId: req.params.id,

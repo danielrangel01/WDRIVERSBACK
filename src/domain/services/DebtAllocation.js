@@ -5,6 +5,9 @@
  * Modelo:
  *   - El día de inicio SÍ cobra; los días cobrables van de startDate a hoy,
  *     excluyendo los días no trabajados (offDays).
+ *   - Cada día se cobra con la tarifa VIGENTE ese día (historial de tarifas). El
+ *     segundo argumento puede ser un número (tarifa única) o una función
+ *     `(fecha) => tarifa` (ver RateSchedule.makeRateResolver).
  *   - Cada pago se aplica al día cobrable MÁS CERCANO a la fecha del pago que aún
  *     tenga saldo pendiente (en el caso normal: su propio día). Si ese día ya está
  *     cubierto o no es cobrable, el sobrante cubre el día impago más cercano.
@@ -44,15 +47,18 @@ export function buildBillableDays(startDate, today, offDaySet = new Set()) {
  */
 export function allocatePayments(billableDates, rate, payments = [], offDayMap = new Map()) {
   const EPS = 0.001;
+  // `rate` puede ser una tarifa única o un resolver `(fecha) => tarifa`.
+  const rateAt = typeof rate === "function" ? rate : () => safeNum(rate);
   const rows = billableDates.map((date) => {
     const off = offDayMap.get(date);
+    const amount = safeNum(rateAt(date));
     return {
       date,
-      amount: rate,
+      amount,
       paid: false,
       partial: false,
       paidAmount: 0,
-      remaining: rate,
+      remaining: amount,
       offDayReason: (off && off.reason) || null,
       offDayDetail: (off && off.detail) || null,
     };
@@ -90,14 +96,15 @@ export function allocatePayments(billableDates, rate, payments = [], offDayMap =
   }
 
   return rows.map((row) => {
-    const paid = rate > 0 && row.paidAmount >= rate - EPS;
+    const amount = row.amount;
+    const paid = amount > 0 && row.paidAmount >= amount - EPS;
     return {
       date: row.date,
-      amount: rate,
+      amount,
       paid,
       partial: !paid && row.paidAmount > EPS,
       paidAmount: row.paidAmount,
-      remaining: Math.max(0, rate - row.paidAmount),
+      remaining: Math.max(0, amount - row.paidAmount),
       offDayReason: row.offDayReason,
       offDayDetail: row.offDayDetail,
     };

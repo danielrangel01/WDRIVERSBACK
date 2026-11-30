@@ -1,4 +1,6 @@
 import { todayLocal } from "../../shared/dates.js";
+import { buildBillableDays } from "./DebtAllocation.js";
+import { makeRateResolver } from "./RateSchedule.js";
 
 /**
  * Servicio de dominio: cálculo de métricas y deuda de la flota.
@@ -7,7 +9,7 @@ import { todayLocal } from "../../shared/dates.js";
  * MODELO DE DEUDA (acumulada):
  *   - El día de inicio SÍ cuenta; el cobro arranca el mismo día de inicio.
  *   - Días cobrables = (días desde inicio hasta hoy) − días no trabajados
- *   - Esperado = días cobrables × tarifa
+ *   - Esperado = suma de la tarifa VIGENTE de cada día cobrable (historial de tarifas)
  *   - Deuda de tarifa = esperado − pagos de tarifa − deuda congelada (refinanciada)
  *
  * REFINANCIAMIENTO (congelar):
@@ -49,8 +51,11 @@ export function computeMetrics({ cars = [], payments = [], expenses = [], offDay
   });
 
   const offByCar = {};
+  const offSetByCar = {};
   offDays.forEach((o) => {
     offByCar[o.carId] = (offByCar[o.carId] || 0) + 1;
+    const key = String(o.carId);
+    (offSetByCar[key] = offSetByCar[key] || new Set()).add(o.date);
   });
 
   const frozenByCar = {};
@@ -75,9 +80,12 @@ export function computeMetrics({ cars = [], payments = [], expenses = [], offDay
 
     const base = totalBillableDays(car.startDate, today);
     const off = offByCar[car.id] || 0;
-    const billable = Math.max(0, base - off);
+    const offSet = offSetByCar[car.id] || new Set();
     const rate = safeNum(car.rate);
-    const expected = billable * rate;
+    const rateAt = makeRateResolver(car);
+    const billableDates = buildBillableDays(car.startDate, today, offSet);
+    const billable = billableDates.length;
+    const expected = billableDates.reduce((s, d) => s + rateAt(d), 0);
     const paid = paidByCar[car.id] || 0;
     const frozen = frozenByCar[car.id] || 0;
 

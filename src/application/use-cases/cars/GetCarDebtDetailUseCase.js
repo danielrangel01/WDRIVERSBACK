@@ -1,6 +1,7 @@
 import { NotFoundError, ValidationError } from "../../../shared/errors.js";
 import { todayLocal } from "../../../shared/dates.js";
 import { buildBillableDays, allocatePayments } from "../../../domain/services/DebtAllocation.js";
+import { makeRateResolver } from "../../../domain/services/RateSchedule.js";
 import { groupRowsByDriver } from "../../../domain/services/DriverAttribution.js";
 import { savingsBalance } from "../savings/index.js";
 
@@ -52,10 +53,11 @@ export class GetCarDebtDetailUseCase {
     const offDayMap = new Map(carOffDays.map((o) => [o.date, o]));
 
     const rate = safeNum(car.rate);
+    const rateAt = makeRateResolver(car);
     const billableDates = buildBillableDays(car.startDate, t, offDaySet);
-    const dayRows = allocatePayments(billableDates, rate, carPayments, offDayMap);
+    const dayRows = allocatePayments(billableDates, rateAt, carPayments, offDayMap);
 
-    const totalExpected = billableDates.length * rate;
+    const totalExpected = dayRows.reduce((s, d) => s + safeNum(d.amount), 0);
     const totalPaid = carPayments.reduce((s, p) => s + p.amount, 0);
     const totalDebt = Math.max(0, totalExpected - totalPaid);
     const unpaidDays = dayRows.filter((d) => !d.paid);
@@ -70,6 +72,7 @@ export class GetCarDebtDetailUseCase {
       plate: car.plate,
       name: car.name,
       rate,
+      tarifas: (car.tarifas || []).map((t) => ({ desde: t.desde, valor: t.valor })),
       startDate: car.startDate,
       savingsEnabled: !!car.savingsEnabled,
       savingsDaily: safeNum(car.savingsDaily),

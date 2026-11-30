@@ -21,7 +21,7 @@ import { ReminderDispatcher } from "../../infrastructure/notify/ReminderDispatch
 import { LoginUseCase, RefreshTokenUseCase, ChangeCredentialsUseCase } from "../../application/use-cases/auth/index.js";
 import {
   ListCarsUseCase, AddCarUseCase, UpdateCarUseCase, DeactivateCarUseCase, ReactivateCarUseCase,
-  GetCarDebtDetailUseCase,
+  SetCarRateUseCase, DeleteCarRateUseCase, GetCarDebtDetailUseCase,
 } from "../../application/use-cases/cars/index.js";
 import { AddPaymentUseCase, DeletePaymentUseCase } from "../../application/use-cases/payments/index.js";
 import { GetSavingsUseCase, AddSavingsMovementUseCase, DeleteSavingsMovementUseCase } from "../../application/use-cases/savings/index.js";
@@ -154,6 +154,8 @@ export function buildContainer() {
     updateCar: new UpdateCarUseCase({ carRepository }),
     deactivateCar: new DeactivateCarUseCase({ carRepository }),
     reactivateCar: new ReactivateCarUseCase({ carRepository }),
+    setCarRate: new SetCarRateUseCase({ carRepository }),
+    deleteCarRate: new DeleteCarRateUseCase({ carRepository }),
     getCarDebtDetail,
     addPayment,
     deletePayment: new DeletePaymentUseCase({ paymentRepository }),

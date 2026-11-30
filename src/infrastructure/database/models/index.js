@@ -19,6 +19,9 @@ const carSchema = new Schema(
     type: { type: String, default: "" },
     rate: { type: Number, default: 80000 },
     startDate: { type: String, default: null },
+    // Historial de tarifas por fecha de vigencia: [{ desde: "YYYY-MM-DD", valor }].
+    // Vacío = una sola tarifa (`rate`) desde el inicio del carro.
+    tarifas: { type: [{ _id: false, desde: { type: String }, valor: { type: Number } }], default: [] },
     active: { type: Boolean, default: true },
     // Ahorro diario del conductor (además de la tarifa): cubre gastos
     // ocasionales como daños al vehículo.

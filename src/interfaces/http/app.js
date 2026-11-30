@@ -156,6 +156,8 @@ function buildApiRoutes(controllers, authMiddleware) {
   api.get("/cars", controllers.listCars);
   api.post("/cars", controllers.addCar);
   api.put("/cars/:id", controllers.updateCar);
+  api.post("/cars/:id/rates", controllers.setCarRate);
+  api.delete("/cars/:id/rates/:desde", controllers.deleteCarRate);
   api.delete("/cars/:id", controllers.deactivateCar);
   api.post("/cars/:id/reactivate", controllers.reactivateCar);
   api.get("/cars/:id/debt-detail", controllers.getCarDebtDetail);

@@ -35,6 +35,8 @@ export function buildRoutes(controllers, authMiddleware) {
   api.get("/cars", controllers.listCars);
   api.post("/cars", controllers.addCar);
   api.put("/cars/:id", controllers.updateCar);
+  api.post("/cars/:id/rates", controllers.setCarRate);      // cambio de tarifa por fecha
+  api.delete("/cars/:id/rates/:desde", controllers.deleteCarRate);
   api.delete("/cars/:id", controllers.deactivateCar);       // soft delete
   api.post("/cars/:id/reactivate", controllers.reactivateCar);
   api.get("/cars/:id/debt-detail", controllers.getCarDebtDetail);

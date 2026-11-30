@@ -45,7 +45,9 @@ function toCar(d) {
   return new Car({
     id: id(d), plate: d.plate, name: d.name, alias: d.alias, brand: d.brand, type: d.type,
     rate: d.rate, startDate: d.startDate, active: d.active,
-    savingsEnabled: d.savingsEnabled, savingsDaily: d.savingsDaily, createdAt: d.createdAt,
+    savingsEnabled: d.savingsEnabled, savingsDaily: d.savingsDaily,
+    tarifas: (d.tarifas || []).map((t) => ({ desde: t.desde, valor: t.valor })),
+    createdAt: d.createdAt,
   });
 }
 
@@ -68,6 +70,7 @@ export class MongoCarRepository extends ICarRepository {
       plate: car.plate, name: car.name, alias: car.alias, brand: car.brand, type: car.type,
       rate: car.rate, startDate: car.startDate, active: car.active,
       savingsEnabled: car.savingsEnabled, savingsDaily: car.savingsDaily,
+      tarifas: car.tarifas || [],
     });
     return toCar(d);
   }
@@ -78,6 +81,7 @@ export class MongoCarRepository extends ICarRepository {
         plate: car.plate, name: car.name, alias: car.alias, brand: car.brand, type: car.type,
         rate: car.rate, startDate: car.startDate, active: car.active,
         savingsEnabled: car.savingsEnabled, savingsDaily: car.savingsDaily,
+        tarifas: car.tarifas || [],
       },
       { new: true }
     );

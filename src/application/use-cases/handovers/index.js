@@ -1,5 +1,7 @@
 import { Handover } from "../../../domain/entities/Handover.js";
+import { Car } from "../../../domain/entities/Car.js";
 import { addDays } from "../../../domain/services/DriverAttribution.js";
+import { setRateFrom } from "../../../domain/services/RateSchedule.js";
 import { NotFoundError, ValidationError, ConflictError } from "../../../shared/errors.js";
 
 const validOid = (id) => typeof id === "string" && /^[0-9a-fA-F]{24}$/.test(id);
@@ -15,11 +17,20 @@ export class RegisterHandoverUseCase {
     this.cars = carRepository;
   }
 
-  async execute({ carId, driverName, driverPhone, date, note }) {
+  async execute({ carId, driverName, driverPhone, date, note, rate }) {
     if (!validOid(carId)) throw new ValidationError("Identificador de carro inválido");
     if (!DATE_RE.test(date || "")) throw new ValidationError("Fecha de entrega inválida (YYYY-MM-DD)");
     const car = await this.cars.findById(carId);
     if (!car) throw new NotFoundError("El carro indicado no existe");
+
+    // Nueva tarifa pactada con el conductor entrante (opcional): si viene, se
+    // registra una vigencia desde la fecha de la entrega y pasa a ser la actual.
+    let newRate;
+    if (rate !== undefined && rate !== null && rate !== "") {
+      const r = Number(rate);
+      if (!Number.isFinite(r) || r < 0) throw new ValidationError("Tarifa inválida");
+      newRate = Math.round(r);
+    }
 
     // Validar la NUEVA entrega antes de tocar la vigente (si la nueva es inválida,
     // no debe cerrarse la entrega actual y dejar el carro sin conductor).
@@ -37,7 +48,18 @@ export class RegisterHandoverUseCase {
       await this.handovers.update(active);
     }
 
-    return this.handovers.create(handover);
+    const created = await this.handovers.create(handover);
+
+    if (newRate !== undefined) {
+      const schedule = setRateFrom(car.tarifas, {
+        desde: date, valor: newRate, prevValue: car.rate, startDate: car.startDate,
+      });
+      car.tarifas = Car.normalizeTarifas(schedule);
+      car.rate = car.tarifas.length ? car.tarifas[car.tarifas.length - 1].valor : newRate;
+      await this.cars.update(car);
+    }
+
+    return created;
   }
 }
 

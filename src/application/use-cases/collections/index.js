@@ -1,6 +1,7 @@
 import { ValidationError } from "../../../shared/errors.js";
 import { todayLocal } from "../../../shared/dates.js";
 import { buildBillableDays, allocatePayments, ageBuckets, AGING_BUCKETS, dayDiff } from "../../../domain/services/DebtAllocation.js";
+import { makeRateResolver } from "../../../domain/services/RateSchedule.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const todayStr = () => todayLocal();
@@ -86,6 +87,7 @@ export class GetCollectionsUseCase {
     activeCars.forEach((car) => {
       const cid = String(car.id);
       const rate = safeNum(car.rate);
+      const rateAt = makeRateResolver(car);
 
       const carPayments = (paymentsByCar[cid] || []).sort(
         (a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0)
@@ -94,7 +96,7 @@ export class GetCollectionsUseCase {
       const offSet = new Set(carOff.map((o) => o.date));
 
       const billableDates = buildBillableDays(car.startDate, today, offSet);
-      const rows = allocatePayments(billableDates, rate, carPayments);
+      const rows = allocatePayments(billableDates, rateAt, carPayments);
       const unpaid = rows.filter((r) => r.remaining > 0.001);
 
       const buckets = ageBuckets(unpaid, today);
