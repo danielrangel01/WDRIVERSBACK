@@ -9,6 +9,12 @@ const MONEY_RX = /\$\s*([0-9][0-9.,]{0,20})/g;
 // Ej: "Recibiste 10.000 de Juan" (Nequi Bre-B) y "Recibiste un pago por $80.000 de Juan".
 const RECEIVED_AMOUNT_RX = /(?:recibiste|recibido|recibimos|recibió|recibes|has recibido|te\s+(?:envi|mand|transfir|consign|lleg|deposit)\w*|abono|ingreso|transferencia recibida|pago recibido|entrada de dinero)[^0-9]{0,25}?([0-9][0-9.,]{0,20})/i;
 
+// Bancolombia (Bre-B / llaves): el nombre va ANTES del monto y el texto es
+// "recibiste una transferencia de DUVAN VILLALBA TIRADO por $80,000.00 en tu
+// cuenta…". El monto se ancla a "…por $<valor>" (el nombre intermedio es más
+// largo que la ventana de RECEIVED_AMOUNT_RX, por eso necesita su propio patrón).
+const BANCOLOMBIA_AMOUNT_RX = /recibiste[\s\S]{0,160}?por\s*\$\s*([0-9][0-9.,]{0,20})/i;
+
 // Convierte un monto con formato colombiano/US a número.
 // "80.000" -> 80000 | "1.234.567,89" -> 1234567.89 | "80,000.00" -> 80000 | "12,50" -> 12.5
 export function parseCoAmount(raw) {
@@ -99,6 +105,12 @@ export function extractAmount(text) {
     if (isFinite(v) && v > 0) return v;
   }
 
+  const bancolombia = BANCOLOMBIA_AMOUNT_RX.exec(hay);
+  if (bancolombia) {
+    const v = parseCoAmount(bancolombia[1]);
+    if (isFinite(v) && v > 0) return v;
+  }
+
   const amounts = [];
   let m;
   MONEY_RX.lastIndex = 0;
@@ -126,6 +138,10 @@ const PAYER_RX = /(?:recibiste|recibido|recibimos|recibió|recibes|has recibido|
 // Variante inversa: nombre ANTES del verbo ("JUAN PEREZ te envió $240.000").
 const PAYER_BEFORE_RX = /(?:^|[^A-Za-zÁÉÍÓÚÑáéíóúñ])([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ'’.-]+(?:\s+[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ'’.-]+){0,4})\s+(?:te\s+)?(?:envió|enviaron|envio|mandó|mandaron|transfirió|consignó|depositó|abonó|pagó)\s+\$?\s*[0-9]/;
 
+// Variante de Bancolombia: nombre DESPUÉS de "transferencia de" y ANTES de
+// "por $<valor>" ("…una transferencia de DUVAN VILLALBA TIRADO por $80,000.00").
+const BANCOLOMBIA_PAYER_RX = /transferencia\s+de\s+([A-Za-zÁÉÍÓÚÑáéíóúñ'’.\- ]{3,80}?)\s+por\s+\$?\s*[0-9]/i;
+
 // Limpia la captura: corta en palabras de relleno, meses y números.
 function cleanPayerName(raw) {
   const tokens = String(raw || "").replace(/["'()]/g, " ").split(/\s+/).filter(Boolean);
@@ -150,12 +166,21 @@ export function extractPayerName(text) {
     const name = cleanPayerName(after[1]);
     if (name) return name;
   }
+  const bancolombia = BANCOLOMBIA_PAYER_RX.exec(hay);
+  if (bancolombia) {
+    const name = cleanPayerName(bancolombia[1]);
+    if (name) return name;
+  }
   const before = PAYER_BEFORE_RX.exec(hay);
   return before ? cleanPayerName(before[1]) : "";
 }
 
 // Parsea un correo. Devuelve { isPayment, amount, detectedDate, payerName, snippet } o null.
-export function parseNequiEmail({ subject = "", text = "", html = "", date = new Date(), from = "" } = {}) {
+// `requiredMatch` (string o lista) es un marcador OBLIGATORIO en el correo: la
+// cuenta recibe otros ingresos, así que solo se acepta como pago de conductor si
+// el cuerpo menciona la llave de los conductores (p. ej. "@daniel2532"). Basta
+// que aparezca uno de los marcadores.
+export function parseNequiEmail({ subject = "", text = "", html = "", date = new Date(), from = "", requiredMatch = "" } = {}) {
   const body = (text && text.trim()) || stripHtml(html);
   const haystack = `${subject}\n${body}`;
 
@@ -164,7 +189,17 @@ export function parseNequiEmail({ subject = "", text = "", html = "", date = new
 
   const looksReceived = RECEIVED_RX.test(haystack);
   const looksSent = SENT_RX.test(haystack);
-  const isPayment = looksReceived && !looksSent;
+  let isPayment = looksReceived && !looksSent;
+
+  // Filtro por llave: si hay marcadores configurados y ninguno aparece, NO es un
+  // pago de conductor (es otro ingreso de la cuenta).
+  const markers = (Array.isArray(requiredMatch) ? requiredMatch : [requiredMatch])
+    .map((m) => String(m || "").trim().toLowerCase())
+    .filter(Boolean);
+  if (isPayment && markers.length) {
+    const low = haystack.toLowerCase();
+    if (!markers.some((m) => low.includes(m))) isPayment = false;
+  }
 
   return {
     isPayment,

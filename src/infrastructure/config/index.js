@@ -228,6 +228,14 @@ export const config = {
     imapPass: process.env.NEQUI_IMAP_PASS || "",
     mailbox: process.env.NEQUI_IMAP_MAILBOX || "INBOX",
     fromFilter: process.env.NEQUI_MAIL_FROM || "",
+    // Marcador OBLIGATORIO en el cuerpo del correo para considerarlo pago de un
+    // conductor: la cuenta recibe otros ingresos, pero solo los conductores
+    // tienen la llave (p. ej. @daniel2532) para enviar dinero a esta cuenta.
+    // Se comparan varios marcadores separados por coma (basta que aparezca uno).
+    matchFilter: (process.env.NEQUI_MAIL_MATCH || "@daniel2532")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
     sinceDays: Number(process.env.NEQUI_MAIL_SINCE_DAYS || 14),
     syncEveryMs: Number(process.env.NEQUI_SYNC_EVERY_MS || 0),
   },

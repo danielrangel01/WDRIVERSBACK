@@ -121,15 +121,16 @@ describe("SyncNequiUseCase — notificación por Telegram", () => {
     expect(sendTelegram.execute).not.toHaveBeenCalled();
   });
 
-  it("resume la lista cuando hay muchos pagos nuevos", async () => {
+  it("envía un mensaje por cada pago nuevo (uno por pago)", async () => {
     const inserted = Array.from({ length: 13 }, (_, i) => ({
       amount: 50000, from: `REMITENTE ${i + 1}`, detectedDate: "2026-03-10",
     }));
     const { uc, sendTelegram } = build({ inserted });
     await uc.execute();
 
-    const arg = sendTelegram.execute.mock.calls[0][0];
-    expect(arg.text).toContain("13 pago(s) nuevo(s)");
-    expect(arg.text).toContain("y 3 más");
+    expect(sendTelegram.execute).toHaveBeenCalledTimes(13);
+    const first = sendTelegram.execute.mock.calls[0][0];
+    expect(first.text).toContain("pago nuevo");
+    expect(first.text).toContain("$50.000");
   });
 });

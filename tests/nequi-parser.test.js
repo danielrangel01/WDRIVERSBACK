@@ -88,6 +88,39 @@ describe("parseNequiEmail", () => {
     expect(r.detectedTime).toBe("6:56 p.m.");
   });
 
+  it("detecta el correo real de Bancolombia (transferencia por llaves)", () => {
+    const r = parseNequiEmail({
+      subject: "¡Listo! Todo salió bien con tus movimientos",
+      text: [
+        "Bancolombia: DANIEL, recibiste una transferencia de DUVAN VILLALBA TIRADO por $80,000.00 en tu cuenta *1819 conectada a la llave @daniel2532 el 13/12/26 a las 16:53. Con llaves es de una y gratis. Dudas al 018000912345.",
+        "Para que enviar plata siempre sea un éxito, estos consejos de seguridad:",
+        "Revisa que la llave de la persona a quién le transfieras plata, coincida con el nombre que aparece en la pantalla de verificación de nuestra app.",
+        "Este proceso de elección de llaves es diferente al que operará con Bre-B, el Sistema de Pagos Inmediatos del Banco de la República.",
+        "Tu equipo Bancolombia.",
+      ].join("\n"),
+      date,
+      from: "alertasynotificaciones@ayn.notificacionesbancolombia.com",
+      requiredMatch: "@daniel2532",
+    });
+    expect(r).not.toBeNull();
+    expect(r.isPayment).toBe(true);
+    expect(r.amount).toBe(80000);
+    expect(r.payerName).toBe("DUVAN VILLALBA TIRADO");
+    expect(r.detectedTime).toBe("16:53");
+  });
+
+  it("descarta un abono que NO llega a la llave de los conductores", () => {
+    const r = parseNequiEmail({
+      subject: "¡Listo! Todo salió bien con tus movimientos",
+      text: "Bancolombia: DANIEL, recibiste una transferencia de EMPRESA XYZ SAS por $500,000.00 en tu cuenta *1819 el 13/12/26 a las 16:53.",
+      date,
+      from: "alertasynotificaciones@ayn.notificacionesbancolombia.com",
+      requiredMatch: "@daniel2532",
+    });
+    expect(r).not.toBeNull();
+    expect(r.isPayment).toBe(false);
+  });
+
   it("extrae el nombre del pagador cuando va antes del verbo", () => {
     const r = parseNequiEmail({
       subject: "Recibiste un pago",

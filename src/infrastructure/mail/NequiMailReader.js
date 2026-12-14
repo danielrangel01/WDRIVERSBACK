@@ -56,6 +56,7 @@ export class NequiMailReader {
             html: typeof parsed.html === "string" ? parsed.html : "",
             date: mailDate,
             from,
+            requiredMatch: cfg.matchFilter || "",
           });
 
           if (result && result.isPayment) {
