@@ -82,54 +82,55 @@ export class SyncNequiUseCase {
   }
 
   /**
-   * Envía a Telegram el aviso de pagos Nequi recién detectados, con el nombre de
-   * quien pagó y botones para conciliar/descartar sin abrir la app. Nunca lanza:
-   * un fallo de notificación no debe romper la sincronización de correos.
+   * Envía a Telegram un aviso INDIVIDUAL por cada pago Nequi recién detectado,
+   * con el nombre de quien pagó y botones para conciliar/descartar sin abrir la
+   * app. Un mensaje por pago (antes se agrupaban en uno solo) para evitar errores
+   * al gestionar varios en bloque. Nunca lanza: un fallo de notificación no debe
+   * romper la sincronización de correos.
    */
   async notifyNewPayments(items) {
     if (!this.sendTelegram || !this.sendTelegram.enabled) return;
+    let to;
     try {
-      const to = await this.resolveChatId();
-      if (!to) return;
-
-      const MAX_LINES = 10;
-      const MAX_BUTTONS = 8;
-      const lines = items.slice(0, MAX_LINES)
-        .map((p) => `• *${formatCOP(p.amount)}* — ${payerLabel(p)} · ${when(p)}`);
-      if (items.length > MAX_LINES) lines.push(`…y ${items.length - MAX_LINES} más.`);
-
-      const text = [
-        `🏦 *Nequi* — ${items.length} pago(s) nuevo(s) por asignar`,
-        "",
-        ...lines,
-        "",
-        "Toca *Gestionar* para asignarlo a un carro y elegir el día, o 🚫 para descartarlo.",
-      ].join("\n");
-
-      // Un renglón por pago: [Gestionar] / 🚫 descartar.
-      const buttons = items.slice(0, MAX_BUTTONS)
-        .filter((p) => p.id)
-        .map((p) => ({
-          row: [
-            { id: `nq:ok:${p.id}`, title: "Gestionar" },
-            { id: `nq:no:${p.id}`, title: "🚫" },
-          ],
-        }));
-
-      if (buttons.length) {
-        await this.sendTelegram.execute({ kind: "buttons", to, text, buttons });
-      } else {
-        await this.sendTelegram.execute({ kind: "text", to, text });
-      }
+      to = await this.resolveChatId();
     } catch (err) {
-      this.log.error("[Nequi] No se pudo notificar por Telegram:", err?.message || err);
+      this.log.error("[Nequi] No se pudo resolver el chat de Telegram:", err?.message || err);
+      return;
+    }
+    if (!to) return;
+
+    // Un mensaje por pago, cada uno con su propia fila [Gestionar] / 🚫.
+    for (const p of items) {
+      try {
+        const text = [
+          "🏦 *Nequi* — pago nuevo por asignar",
+          "",
+          `• *${formatCOP(p.amount)}* — ${payerLabel(p)} · ${when(p)}`,
+          "",
+          "Toca *Gestionar* para asignarlo a un carro y elegir el día, o 🚫 para descartarlo.",
+        ].join("\n");
+
+        const buttons = p.id
+          ? [{ row: [{ id: `nq:ok:${p.id}`, title: "Gestionar" }, { id: `nq:no:${p.id}`, title: "🚫" }] }]
+          : null;
+
+        if (buttons) {
+          await this.sendTelegram.execute({ kind: "buttons", to, text, buttons });
+        } else {
+          await this.sendTelegram.execute({ kind: "text", to, text });
+        }
+      } catch (err) {
+        this.log.error("[Nequi] No se pudo notificar un pago por Telegram:", err?.message || err);
+      }
     }
   }
 
   /**
    * Push (FCM) a todos los dispositivos registrados cuando se detecta un pago
-   * Nequi nuevo. Respeta el interruptor global y la categoría "Pagos" de Ajustes.
-   * Nunca lanza: un fallo de push no debe romper la sincronización de correos.
+   * Nequi nuevo. Envía UN push por cada pago (antes se agrupaban en uno solo)
+   * para evitar errores al gestionar varios en bloque. Respeta el interruptor
+   * global y la categoría "Pagos" de Ajustes. Nunca lanza: un fallo de push no
+   * debe romper la sincronización de correos.
    */
   async notifyPush(items) {
     if (!this.fcm || !this.fcm.enabled || !this.devices) return;
@@ -139,16 +140,20 @@ export class SyncNequiUseCase {
       const devices = await this.devices.findAll();
       if (!devices.length) return;
 
-      const first = items[0];
-      const title = "💰 Pago detectado";
-      const body = items.length === 1
-        ? `${payerLabel(first)} — ${formatCOP(first.amount)}`
-        : `${items.length} pagos nuevos por asignar`;
-      const data = { type: "nequi" };
-      for (const d of devices) {
-        const r = await this.fcm.send(d.token, { title, body, data, platform: d.platform });
-        if (r && r.code === "messaging/registration-token-not-registered") {
-          await this.devices.removeByToken(d.token);
+      // Un push por pago, cada uno con su propio título/cuerpo.
+      for (const p of items) {
+        try {
+          const title = "💰 Pago detectado";
+          const body = `${payerLabel(p)} — ${formatCOP(p.amount)}`;
+          const data = { type: "nequi", pendingId: p.id || "" };
+          for (const d of devices) {
+            const r = await this.fcm.send(d.token, { title, body, data, platform: d.platform });
+            if (r && r.code === "messaging/registration-token-not-registered") {
+              await this.devices.removeByToken(d.token);
+            }
+          }
+        } catch (err) {
+          this.log.error("[Nequi] No se pudo notificar un pago por push:", err?.message || err);
         }
       }
     } catch (err) {
